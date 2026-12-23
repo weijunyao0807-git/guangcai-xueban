@@ -52,7 +52,7 @@ public final class MainActivity extends Activity {
     ProgressBar total;
     final ExecutorService storage=Executors.newSingleThreadExecutor();
     FrameLayout root;
-    Vault vault;
+    AcademicRecords vault;
     LinearLayout shield;
     boolean sensitive, usingVPN, disposed, legacyHandled;
     int browserGeneration;
@@ -93,7 +93,7 @@ public final class MainActivity extends Activity {
         WebView.setWebContentsDebuggingEnabled(false);
         ServiceWorkerWebSettings workers=ServiceWorkerController.getInstance().getServiceWorkerWebSettings();
         workers.setBlockNetworkLoads(true);workers.setAllowContentAccess(false);workers.setAllowFileAccess(false);
-        vault=new Vault(this);
+        vault=AcademicStore.open(this);
         accountVault=Vault.account(this);credentialVault=Vault.credential(this);
         loadLogin();
         if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
@@ -221,8 +221,7 @@ public final class MainActivity extends Activity {
                 String status;
                 try{
                     if(read){
-                        String data=vault.load();
-                        status=data.isEmpty()?"empty":"data:"+data;
+                        status=vault.read();
                     }else{
                         if(wipe)vault.wipe();else vault.save(payload);
                         status="ok";

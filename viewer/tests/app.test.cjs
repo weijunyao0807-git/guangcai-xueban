@@ -90,11 +90,11 @@ test('验证锁屏之前和密文损坏时，不展示成绩也不覆盖原文�
   assert.equal(p.state().plans[0].done,61);assert.doesNotMatch(p.html(),/登录并同步全部/);assert.deepEqual(p.calls,['read']);
  }
 });
-test('没有设备锁时只在内存查看，加密失败不回退到明文写入',()=>{
+test('兼容旧版临时模式，保存失败不丢弃原记录',()=>{
  const p=context({mode:'temporary'});assert.match(p.html(),/未设置手机锁屏/);
  record(p,2);assert.match(p.html(),/还差<\/span><b>1/);assert.equal(p.state(),null);assert.equal(p.store.size,0);
  const fail=context({fail:'save'});record(fail,2);noRecords(fail);assert.equal(fail.store.size,0);
- assert.match(fail.el('#flash').textContent,/不会改用明文/);
+ assert.match(fail.el('#flash').textContent,/本机记录保存失败/);
 });
 test('网页不会自动展现旧版账号，用户确认后仅临时打开并清理旧版记录',()=>{
  const data=JSON.stringify({courses:[],grades:[],plans:[{name:'总学分',need:90,done:61}]});
@@ -506,4 +506,51 @@ test('超过十八周后首页显示学期外，课表不能通过课程详情�
  p.click('table');p.click('course:0');
  assert.doesNotMatch(p.sheet(),/data-a="week:19"|data-a="week:20"/);
  p.click('week:20');assert.match(p.html(),/第 18 周/);
+});
+
+test('未选校区默认按广州节次显示，切换佛山后忽略冲突的旧教务钟点',()=>{
+ const p=schedule([{...testCourse('时间测试课',3,1,2,'必修'),slot:'08:00-09:40'}]);
+ p.click('table');p.click('week:2');
+ assert.match(p.html(),/08:00/);assert.match(p.html(),/08:55/);
+ p.click('course:0');assert.match(p.sheet(),/08:00 – 09:40/);
+ p.click('close');p.click('area:fs');p.click('close');
+ assert.match(p.html(),/08:30/);assert.match(p.html(),/09:15/);
+ p.click('course:0');assert.match(p.sheet(),/08:30 – 10:00/);assert.match(p.sheet(),/教务原始钟点 08:00-09:40/);
+ assert.equal(p.state().campusArea,'fs');
+ const reopened=context({encrypted:JSON.stringify(p.state())});reopened.click('table');reopened.click('course:0');
+ assert.match(reopened.sheet(),/08:30 – 10:00/);
+});
+test('旧版加密记录先清洗再保存，保留学业并清除非白名单字段',()=>{
+ const legacy=JSON.stringify({courses:[],grades:[{name:'旧课',credit:3,score:'88'}],plans:[],password:'仅用于测试的非法字段'});
+ const p=context({mode:'legacy:'+legacy,encrypted:legacy});
+ assert.deepEqual(p.calls,['read','save','ready']);assert.equal(p.state().grades[0].name,'旧课');
+ assert.equal('password' in p.state(),false);assert.match(p.html(),/学分进度/);
+ const failed=context({mode:'legacy:'+legacy,encrypted:legacy,fail:'save'});
+ assert.deepEqual(failed.calls,['read','save']);assert.match(failed.html(),/暂停导入和同步/);assert.equal(failed.state().grades[0].name,'旧课');
+ const corrupt=context({mode:'legacy:{bad json',encrypted:legacy});assert.deepEqual(corrupt.calls,['read']);assert.match(corrupt.html(),/暂停导入和同步/);
+});
+test('安卓学业 JSON 独立存储，账户和密码继续使用原有 Vault',()=>{
+ const fs=require('node:fs'),path=require('node:path'),read=name=>fs.readFileSync(path.join(__dirname,'../../src',name),'utf8');
+ const main=read('MainActivity.java'),academic=read('AcademicStore.java'),migration=read('AcademicRecords.java'),credentials=read('Vault.java');
+ assert.match(main,/vault=AcademicStore\.open\(this\)/);
+ assert.match(main,/accountVault=Vault\.account\(this\);credentialVault=Vault\.credential\(this\)/);
+ assert.match(academic,/getNoBackupFilesDir\(\),"academic\.v2\.json"/);
+ assert.match(academic,/file\.startWrite\(\)/);assert.match(academic,/file\.finishWrite\(out\)/);
+ assert.match(migration,/local\.save\(value\);[\s\S]*value\.equals\(local\.load\(\)\)[\s\S]*legacy\.wipe\(\)/);
+ assert.match(credentials,/RecordCipher\.seal\(key\(true\),plain\)/);
+ assert.doesNotMatch(academic,/credential\.v1|account\.v1/);
+});
+
+test('同一节课切换校区后首页上课中和下一节使用相同的新钟点',()=>{
+ const now=Date.parse('2026-12-23T08:10:00+08:00');
+ const p=context({now,encrypted:JSON.stringify({start:'2026-09-07',term:'2026-2027-1',courses:[{name:'甲',day:3,first:1,last:2,weeks:'1-18',slot:'08:00-09:40'}],plans:[],grades:[],autoSync:false})});
+ assert.match(p.html(),/正在上课/);assert.match(p.html(),/上课中/);
+ p.click('area:fs');p.click('close');
+ assert.doesNotMatch(p.html(),/正在上课|上课中/);assert.match(p.html(),/下一节/);assert.match(p.html(),/08:30/);
+});
+test('旧版佛山作息保存方式在升级后仍为佛山校区',()=>{
+ const periods=['08:30-09:15','09:15-10:00','10:20-11:05','11:05-11:50','14:00-14:45','14:45-15:30','15:50-16:35','16:35-17:20','18:30-19:15','19:15-20:00','20:20-21:05','21:05-21:50'];
+ const p=context({encrypted:JSON.stringify({periods,start:'2026-09-07',term:'2026-2027-1',courses:[{name:'甲',day:3,first:1,last:2,weeks:'1-18'}],plans:[],grades:[],autoSync:false})});
+ p.click('table');assert.match(p.html(),/佛山校区/);assert.match(p.html(),/08:30/);
+ p.click('course:0');assert.match(p.sheet(),/08:30 – 10:00/);
 });

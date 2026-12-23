@@ -13,6 +13,53 @@ public final class SecurityChecks {
         try{RecordCipher.open(key,data);throw new AssertionError("invalid input accepted");}
         catch(GeneralSecurityException expected){}
     }
+    static final class FakeSnapshot implements AcademicRecords.Snapshot {
+        String value;
+        boolean failSave, failLoad, failWipe, corruptSave;
+        FakeSnapshot(String v){value=v;}
+        public boolean exists(){return value!=null;}
+        public String load()throws Exception{
+            if(failLoad)throw new java.io.IOException("read");
+            return value==null?"":value;
+        }
+        public void save(String v)throws Exception{
+            if(failSave)throw new java.io.IOException("write");
+            value=corruptSave?"corrupt":v;
+        }
+        public void wipe()throws Exception{
+            if(failWipe)throw new java.io.IOException("wipe");
+            value=null;
+        }
+    }
+    static void academicMigration()throws Exception {
+        FakeSnapshot plain=new FakeSnapshot(null),old=new FakeSnapshot("legacy");
+        AcademicRecords data=new AcademicRecords(plain,old);
+        check(data.read().equals("legacy:legacy"));
+        check(!plain.exists()&&old.exists());
+        plain.failSave=true;
+        try{data.save("clean");throw new AssertionError("failed migration accepted");}
+        catch(java.io.IOException expected){}
+        check(old.exists()&&!plain.exists());
+        plain.failSave=false;plain.corruptSave=true;
+        try{data.save("clean");throw new AssertionError("unverified migration accepted");}
+        catch(java.io.IOException expected){}
+        check(old.exists());
+        plain.failLoad=true;check(data.read().equals("legacy:legacy"));plain.failLoad=false;
+        plain.value=null;plain.corruptSave=false;
+        old.failWipe=true;
+        try{data.save("clean");throw new AssertionError("cleanup error suppressed");}
+        catch(java.io.IOException expected){}
+        check(plain.exists()&&old.exists()&&data.read().equals("legacy:clean"));
+        old.failWipe=false;data.save("clean");
+        check(!old.exists()&&data.read().equals("data:clean"));
+        data.save("new");check(data.read().equals("data:new"));
+        data.wipe();check(!plain.exists()&&!old.exists()&&data.read().equals("empty"));
+        old.value="corrupt";old.failLoad=true;
+        try{data.read();throw new AssertionError("legacy read error suppressed");}
+        catch(java.io.IOException expected){}
+        check(old.exists()&&!plain.exists());
+        System.out.println("PASS: private academic snapshot migration preserves legacy until verified, then clears both on logout");
+    }
     public static void main(String[] args) throws Exception {
         if(args.length==1&&"public-login".equals(args[0])){
             String link=new java.io.BufferedReader(new java.io.InputStreamReader(System.in,StandardCharsets.UTF_8)).readLine();
@@ -27,6 +74,7 @@ public final class SecurityChecks {
             System.out.println("PASS: public CAS page matched; altered proxy, host, service, fragment and challenge refused");
             return;
         }
+        academicMigration();
         KeyGenerator k=KeyGenerator.getInstance("AES");
         k.init(256);
         SecretKey key=k.generateKey();

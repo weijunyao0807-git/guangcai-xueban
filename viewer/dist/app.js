@@ -70,7 +70,7 @@ const nowMinutes=()=>nowDate().getUTCHours()*60+nowDate().getUTCMinutes();
 const dt=x=>x?new Date(x).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'尚未导入';
 const storageKey='keban.v2';
 const hasData=data=>!!data&&data.demo!==true&&K.kinds.every(k=>Array.isArray(data[k]))&&K.kinds.some(k=>data[k].length);
-function newData(){return {grades:[],plans:[],courses:[],colorMode:'nature',unplaced:[],combine:false,start:'',term:'',periods:[],campus:{},metrics:{},webVPN:true,autoSync:true,extra:null,history:{},source:{}};}
+function newData(){return {grades:[],plans:[],courses:[],colorMode:'nature',unplaced:[],combine:false,start:'',term:'',campusArea:'',periods:[],campus:{},metrics:{},webVPN:true,autoSync:true,extra:null,history:{},source:{}};}
 let screenshot=false,updateInfo=null,updateChecking=false,updateDownload=null;
 let previous=null,temporary=!native,locked=false,storageError='',oldWeb=false;
 const legacyKeys=[storageKey,storageKey+'.prev',storageKey+'.auto'];
@@ -95,6 +95,8 @@ function checkedRecord(raw){
  if(typeof data.start==='string'&&/^\d{4}-\d\d-\d\d$/.test(data.start)&&K.weekday(data.start)===1)d.start=data.start;
  if(typeof data.term==='string')d.term=data.term.slice(0,50);
  if(Array.isArray(data.periods)&&data.periods.length===12&&data.periods.every(t=>typeof t==='string'&&/^\d\d:\d\d-\d\d:\d\d$/.test(t)))d.periods=data.periods;
+ // Existing installs stored campus only as a list of times; preserve the chosen campus.
+ d.campusArea=['gz','fs'].includes(data.campusArea)?data.campusArea:(d.periods[0]?.startsWith('08:30')?'fs':d.periods[0]?.startsWith('08:00')?'gz':'');
  d.metrics=K.approvedMetrics(data.metrics);d.campus=K.supplements(data.campus);
  d.extra=K.number(data.extra);d.combine=data.combine===true;d.webVPN=data.webVPN!==false;d.autoSync=data.autoSync!==false;
  d.colorMode=data.colorMode==='time'?'time':'nature';d.unplaced=K.pendingNames(data.unplaced);
@@ -121,6 +123,10 @@ function read(){
   temporary=mode==='temporary';
   let data=empty;
   if(mode.startsWith('data:'))data=checkedRecord(mode.slice(5));
+  else if(mode.startsWith('legacy:')){
+   data=checkedRecord(mode.slice(7));
+   if(vault('save',JSON.stringify(data))!=='ok')throw Error('migration failed');
+  }
   else if(mode==='empty'||temporary){
    if(old!=null){
     if(temporary)throw Error('device lock required');
@@ -132,11 +138,11 @@ function read(){
   if(vault('ready')!=='ok')throw Error('unavailable');
   return data;
  }catch{
-  storageError='本机记录无法安全读取或迁移。已暂停导入和同步，避免覆盖原记录。请检查系统锁屏和剩余空间，再重新打开应用。旧版明文可能尚未清理。';
+  storageError='本机记录无法安全读取或迁移。已暂停导入和同步，避免覆盖原记录。请检查剩余空间；若旧版加密数据无法读取，请先解锁设备后重试。';
   return empty;
  }
 }
-const storageNote=()=>temporary?(native?'未设置手机锁屏，仅本次可见，关闭应用后可能丢失':'仅本页临时显示，刷新或关闭后丢失'):'本机加密保存 · 无云端备份';
+const storageNote=()=>temporary?(native?'未设置手机锁屏，仅本次可见，关闭应用后可能丢失':'仅本页临时显示，刷新或关闭后丢失'):'应用私有目录保存 · 无云端备份';
 let db=read(),page='home',scheduleView='grid',chosen=K.today(),viewWeek=1,kw='',filter='',courseKw='',pending=null,saveTimer;
 const dialog=$('#sheet');
 let sheetAllowsSync=false;
@@ -150,7 +156,7 @@ function write(next,msg,undo=true,quiet=false){
  if(locked||storageError)return false;
  try{persist(next);}
  catch{
-  const err=dialog.querySelector('.error'),warning='本机加密保存失败，请检查锁屏和可用空间。不会改用明文保存。';
+  const err=dialog.querySelector('.error'),warning='本机记录保存失败，请检查可用空间后重试。当前界面未更新。';
   if(quiet){toast(warning);return false;}
   if(dialog.open&&err)err.textContent=warning;else{dialog.close();toast(warning);}
   return false;
@@ -166,7 +172,8 @@ function write(next,msg,undo=true,quiet=false){
 function toReal(){return JSON.parse(JSON.stringify(db));}
 const update=(d,k,source)=>{d.source[k]=source;d.history[k]=Date.now();};
 const timeNum=v=>+v.slice(0,2)*60+ +v.slice(3,5);
-const clock=c=>c.slot?c.slot.split('-'):db.periods.length===12?[db.periods[c.first-1].split('-')[0],db.periods[c.last-1].split('-')[1]]:null;
+// Course section numbers, the grid, and countdowns must use the same campus timetable.
+const clock=c=>{const times=effectivePeriods();return [times[c.first-1].split('-')[0],times[c.last-1].split('-')[1]];};
 const period=c=>c.first===c.last?'第'+c.first+'节':c.first+'–'+c.last+' 节';
 const dayClasses=iso=>{
  if(!db.start)return [];
@@ -255,9 +262,9 @@ const campusTimes={
  fs:{name:'佛山校区',start:'08:30',periods:['08:30-09:15','09:15-10:00','10:20-11:05','11:05-11:50','14:00-14:45','14:45-15:30','15:50-16:35','16:35-17:20','18:30-19:15','19:15-20:00','20:20-21:05','21:05-21:50']}
 };
 function timeArea(){
- if(db.periods.length!==12)return '';
- return Object.keys(campusTimes).find(k=>campusTimes[k].periods.every((t,i)=>t===db.periods[i]))||'';
+ return ['gz','fs'].includes(db.campusArea)?db.campusArea:'';
 }
+function effectivePeriods(){return campusTimes[timeArea()||'gz'].periods;}
 function timeLabel(){
  return campusTimes[timeArea()||'gz'].name;
 }
@@ -385,7 +392,7 @@ function calendarGrid(monday,groups,tones){
  days.forEach((d,i)=>{const x=K.offset(monday,i);grid+=`<div class="cellhead ${x===day?'here':''}">周${d}<b>${+x.slice(-2)}</b></div>`;});
  for(let n=1;n<=12;n++){
   const zone=n===5||n===9?' boundary':'';
-  grid+=`<div style="grid-column:1;grid-row:${n+1}" class="slot${zone}">${n}<small>${db.periods[n-1]?.slice(0,5)||''}</small></div>`;
+  grid+=`<div style="grid-column:1;grid-row:${n+1}" class="slot${zone}">${n}<small>${effectivePeriods()[n-1].slice(0,5)}</small></div>`;
   for(let d=1;d<=7;d++)grid+=`<div aria-hidden="true" class="box${zone}${d===today?' today':''}" style="grid-row:${n+1};grid-column:${d+1}"></div>`;
  }
  for(const {day,first,last,items} of groups){
@@ -630,7 +637,7 @@ function showCourse(i){
  const c=db.courses[i],tm=clock(c),termItem=K.stats(db).current.list.find(r=>r.slots.includes(c));
  const tone=classTone(c,termItem||{slots:[c]});
  sheet(c.name,`${act('colors',swatch(tone)+palette()[tone]+' · '+toneLabel()+icon('right',14),'toneLink')}<div class="fact">${icon('calendar')}周${days[c.day-1]} · ${period(c)}${tm?'　'+tm.join(' – '):''}</div><div class="fact">${icon('place')}${e(screenshot?'已隐藏':c.place||'教室待定')}</div><div class="fact">${icon('user')}${e(screenshot?'已隐藏':c.teacher||'教师待定')}</div>${termItem?'<div class="fact">'+icon('grad')+e(termItem.category||'分类待核对')+' · '+e(termItem.state)+(termItem.credit!=null?' · '+termItem.credit+' 学分':'')+'</div>':''}<h3>上课周次</h3><div class="weeks">${K.weekList(c.weeks).filter(w=>w<=termWeeks()).map(w=>act('week:'+w,w,w===active()?'on':'')).join('')}</div>
- <p class="hint">第 ${e(c.weeks)} 周 · 共 ${K.weekList(c.weeks).length} 次课。调停课请以学校通知为准。</p>
+ <p class="hint">${c.slot&&c.slot!==tm.join('-')?'教务原始钟点 '+e(c.slot)+'；当前按'+timeLabel()+'节次显示。<br>':''}第 ${e(c.weeks)} 周 · 共 ${K.weekList(c.weeks).length} 次课。调停课请以学校通知为准。</p>
  ${!native||db.source.courses!=='教务同步'?act('editcourse:'+i,'编辑课程','soft wide'):act('semester','查看本学期课程','soft wide')}`);
 }
 function edit(kind,i=-1){
@@ -711,7 +718,7 @@ function applyInfo(info,merge=false,hidden=false){
  }
  const {set,term,start,school}=info;
  const full=school&&(set.courses.length||info.clearSchedule)&&set.grades.length>0&&set.plans.length>0&&!!term&&!!start;
- const d=full?{...newData(),periods:db.periods,colorMode:db.colorMode,autoSync:db.autoSync}:toReal();
+ const d=full?{...newData(),periods:db.periods,campusArea:db.campusArea,colorMode:db.colorMode,autoSync:db.autoSync}:toReal();
  if(school){
   d.webVPN=info.webVPN;
   if(set.grades.length)d.metrics=info.metrics;
@@ -856,9 +863,9 @@ case 'weeks':sheet('选择教学周','<div class="weeks">'+Array.from({length:te
  }
  case 'area':{
   const v=campusTimes[key];if(!v)break;
-  if(write({...db,periods:v.periods.slice()},'已切换为'+v.name))action('times');break;
+  if(write({...db,campusArea:key,periods:v.periods.slice()},'已切换为'+v.name))action('times');break;
  }
- case 'privacy':sheet('数据与隐私',`<p>广财学伴是非官方工具。${storageNote()}。没有自建账号、统计服务或学业上传接口。</p>${native?'<p>快捷登录时，学伴在本机接收账号和密码，仅交给核对过的学校 WebVPN 密码表单。勾选「自动登录」后，账号和密码用 Android 密钥库加密保存在应用私有目录（不进入系统备份，不写入学业记录或导出），只用于下次同步自动登录；未勾选时只保存学号。退出登录或清除本机数据时全部删除，密码框始终遮挡显示。也可直接使用校方原页。验证码由本人完成。</p><p>本机记录加密保存在应用私有目录，打开应用无需再输入密码或指纹；请为手机设置锁屏并妥善保管。开启「打开应用自动同步」且本机已保存自动登录信息时，打开应用或切回前台会自动联网登录并同步学业信息；可在设置中关闭，关闭后打开应用不联网。校方登录状态会保留在本机，失效后需要重新认证。换人前请退出并清除本机数据。截图会包含当前显示的内容，建议先打开「截图脱敏」。</p>':'<p>网页不读取学校登录状态。旧版浏览器记录请在首页单独清除。</p>'}<p class="hint">联网时会向 GitHub 请求公开版本信息以检查更新，不发送账号、学号、密码或学业数据。</p><p class="hint">剪贴板可能同步到其他设备，请避开敏感内容。调课、成绩与毕业结论以学校为准。</p>`);break;
+ case 'privacy':sheet('数据与隐私',`<p>广财学伴是非官方工具。${storageNote()}。没有自建账号、统计服务或学业上传接口。</p>${native?'<p>快捷登录时，学伴在本机接收账号和密码，仅交给核对过的学校 WebVPN 密码表单。勾选「自动登录」后，账号和密码用 Android 密钥库加密保存在应用私有目录（不进入系统备份，不写入学业记录或导出），只用于下次同步自动登录；未勾选时只保存学号。退出登录或清除本机数据时全部删除，密码框始终遮挡显示。也可直接使用校方原页。验证码由本人完成。</p><p>课表、成绩及学分以普通 JSON 保存在应用私有目录，不额外加密，也不进入系统备份；打开应用无需再输入密码或指纹。请为手机设置锁屏并妥善保管。开启「打开应用自动同步」且本机已保存自动登录信息时，打开应用或切回前台会自动联网登录并同步学业信息；可在设置中关闭，关闭后打开应用不联网。校方登录状态会保留在本机，失效后需要重新认证。换人前请退出并清除本机数据。截图会包含当前显示的内容，建议先打开「截图脱敏」。</p>':'<p>网页不读取学校登录状态。旧版浏览器记录请在首页单独清除。</p>'}<p class="hint">联网时会向 GitHub 请求公开版本信息以检查更新，不发送账号、学号、密码或学业数据。</p><p class="hint">剪贴板可能同步到其他设备，请避开敏感内容。调课、成绩与毕业结论以学校为准。</p>`);break;
  case 'legacy':if(!native&&oldWeb)sheet('处理旧版记录','<p>检测到旧版浏览器存储。若是本人保存的数据，可临时打开并清除原来的明文及备份。关闭后无法恢复。也可只清除旧版记录。</p>'+act('legacyOpen','临时打开并清除旧版存储','primary wide')+act('clear','只清除旧版记录','danger wide'));break;
  case 'legacyOpen':if(!native&&oldWeb){
   try{

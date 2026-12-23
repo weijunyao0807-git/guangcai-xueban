@@ -4,6 +4,9 @@
 
 ## 待发布优化（基于 1.10.7）
 
+- 课程详情、首页上课状态及周课表统一使用所选校区的节次钟点；原教务钟点不一致时在详情中注明，旧版本保存的校区选择继续有效。两校区的具体作息仍需以学校当期安排核对。
+- 学业记录改为应用私有 noBackup 目录内的 JSON（不额外加密），登录学号及密码仍由独立 AndroidKeyStore 加密；旧加密学业快照经校验、清洗、原子写入和回读确认后才删除。迁移失败时保留原记录并暂停同步；防护较旧版本弱，请设置设备锁屏。
+
 - 后台同步不再将正在查看的课表周次重置为当前周，同一学期内保留全学期课程搜索；编辑或查看明细时不自动替换记录索引，提示手动核对同步，避免误改其他记录。
 - 首页与课表统一 1–18 教学周边界。成绩搜索只计算一次查询词与已计入成绩集合，避免逐条反复扫描成绩统计结果。
 - 修正仓库根目录的测试命令和离线预览输出路径。
@@ -69,7 +72,7 @@ node offline.cjs
 测试使用虚构数据与内存中的表格替身，覆盖学分计算、主修课和培养方案对照、成绩、周次、五页查询顺序、错误记录、保存与撤销。不能代替真机测试。无需在源代码里填写学校账号。使用 JDK 17 可执行独立检查。
 
 ```powershell
-javac -encoding UTF-8 -d checks src/RecordCipher.java src/SchoolPages.java src/SyncQueue.java tests/SecurityChecks.java
+javac -encoding UTF-8 -d checks src/RecordCipher.java src/AcademicRecords.java src/SchoolPages.java src/SyncQueue.java tests/SecurityChecks.java
 java -cp checks school.local.keban.SecurityChecks
 ```
 
@@ -117,7 +120,7 @@ WebVPN 资源首页出现唯一且符合规则的教务系统链接时自动打�
 
 - 本地查看器从固定 HTTPS 源加载包内资源。内容安全策略禁用联网脚本、网络请求、框架和表单提交。网页与单文件预览使用内存，旧版 localStorage 仅用于迁移或移除。
 - Android 端只对本地查看器的固定文档处理 keban.vault 对话请求。学校 WebView 单独创建，取消 JS 提示输入，没有文件权限或密钥访问接口。证书错误取消，明文禁用。校内入口只试 HTTPS，WebVPN 由用户另行选择。退出及未确认有效会话时清理应用内登录状态。
-- RecordCipher 使用平台 AES-GCM，Vault 通过 AndroidKeyStore 管理 256 位密钥，将单个原子更新的快照写进 noBackupFilesDir。保存后回读验证，失败不回退到明文。旧数据迁移失败时保留原记录，阻止新导入。Android 15 及以上新密钥附加 setUnlockedDeviceRequired。本机记录由系统密钥库加密保存在应用私有目录，启动应用和从后台返回不再要求密码、指纹或系统锁屏验证，也不再提供手动锁定入口。
+- 学业记录由 AcademicStore 以 UTF-8 JSON 原子保存至应用私有 noBackupFilesDir 下的 academic.v2.json，不额外加密、不进入系统备份。AcademicRecords 先验证新文件，再清除旧 academic.v1 密文与专用密钥；迁移失败保留原记录并阻止新导入。登录信息仍由 Vault 单独使用 RecordCipher 的 AES-GCM 及 AndroidKeyStore 256 位密钥保存，Android 15 及以上新密钥附加 setUnlockedDeviceRequired。启动应用不再要求密码、指纹或单独锁屏验证，建议使用系统锁屏。
 - SchoolPages 和 reader.js 双重限制教务读取。只识别个人中心与五项核心、七项补充查询路径，WebVPN 只处理符合代理路径的页面。查询脚本跳过包含密码或一次性验证码输入框的文档。导入时只保留规定字段，未知页面和不一致结果需要人工核查。
 - 未将学号作为账户标识上传。仅在使用者勾选「自动登录」时，才把账号和密码用独立 AndroidKeyStore 密钥加密保存在 noBackup 目录（未勾选时只保存学号），用于下次同步自动登录；不写入任何记录、导出或日志，退出或清除本机数据时删除。完整教务同步重建本地记录，部分同步必须由使用者确认同一账号，前一次撤销数据不跨教务同步保留。应用不能代替本人识别账号，更换前必须退出并清除。
 - 更新安装包只下载到应用私有缓存目录的固定文件（update.apk）。UpdateProvider 不导出、只读、只服务该固定文件，通过临时 URI 授权交给系统安装器；安装前校验 APK 签名与当前应用一致。应用不申请存储权限，也不跳转浏览器下载更新。
@@ -129,11 +132,11 @@ WebVPN 资源首页出现唯一且符合规则的教务系统链接时自动打�
 
 ```powershell
 New-Item -ItemType Directory -Force -Path './security-test-out' | Out-Null
-javac -encoding UTF-8 -d ./security-test-out src/RecordCipher.java src/SchoolPages.java src/SyncQueue.java tests/SecurityChecks.java
+javac -encoding UTF-8 -d ./security-test-out src/RecordCipher.java src/AcademicRecords.java src/SchoolPages.java src/SyncQueue.java tests/SecurityChecks.java
 java -cp ./security-test-out school.local.keban.SecurityChecks
 ```
 
-测试覆盖同一数据多次写入和回读、错误密钥或损坏文件拒读、域名和页面路径限制。桌面测试不能验证 AndroidKeyStore 硬件实现、系统锁屏、WebView、WebVPN 登录、学校真实数据或手机系统的备份行为。
+测试覆盖同一数据多次写入和回读、旧学业记录迁移顺序及故障保护、错误密钥或损坏文件拒读、域名和页面路径限制。桌面测试不能验证 AndroidKeyStore 硬件实现、系统锁屏、WebView、WebVPN 登录、学校真实数据或手机系统的备份行为。
 
 ## 真机验收重点
 
