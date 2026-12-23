@@ -1,0 +1,320 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const {context}=require('./harness.cjs');
+const key='keban.v2';
+function noRecords(p){
+ assert.equal(p.el('#bar').innerHTML,'');
+ assert.doesNotMatch(p.html(),/今日课程|已获|还差|第\s*\d+\s*周|学期课表|%|72%|课程甲|示例数据|示例作息|FIRST_USER|108|2026-/);
+ assert.match(p.html(),/广财学伴/);
+ assert.doesNotMatch(p.html(),/type="password"|sec\.gdufe\.edu\.cn/);
+}
+test('新装没有课程、成绩、学分、默认学期或空仪表盘，也不会自动联网',()=>{
+ const p=context();noRecords(p);
+ assert.equal(p.store.size,0);assert.equal(p.ctx.location.href,'');
+ assert.match(p.html(),/登录并同步全部/);assert.match(p.html(),/HTTPS/);
+ p.click('how');assert.match(p.sheet(),/VPN 客户端/);
+ p.click('close');p.click('secure');assert.equal(p.ctx.location.href,'https://keban.invalid/cmd/direct-auto');
+ noRecords(p);
+});
+test('升级时移除旧体验内容和备份，不删除本人保存的数据',()=>{
+ const old={demo:true,courses:[{name:'FIRST_USER'}],plans:[{name:'总学分',need:81,done:36}],grades:[]};
+ const p=context({initial:[[key,JSON.stringify(old)],[key+'.prev',JSON.stringify(old)]]});
+ noRecords(p);assert.equal(p.store.size,0);
+ const real={demo:false,courses:[],grades:[],plans:[{name:'总学分',need:81,done:36}]};
+ const q=context({initial:[[key,JSON.stringify(real)],[key+'.prev',JSON.stringify(old)]]});
+ assert.match(q.html(),/还差<\/span><b>45/);assert.equal(q.store.has(key+'.prev'),false);
+ q.click('settings');assert.doesNotMatch(q.sheet(),/恢复上一版/);
+});
+test('首次登录一步启动全部查询，旧版关闭自动同步的偏好不再阻塞',()=>{
+ const p=context({initial:[[key+'.auto','off']]});noRecords(p);
+ assert.doesNotMatch(p.html(),/id="auto"|读取本页|手动同步/);
+ p.click('web');assert.equal(p.ctx.location.href,'https://keban.invalid/cmd/web-auto');
+ assert.equal(p.el('#sheet').open,false);assert.equal(p.store.size,0);assert.equal(p.state(),null);
+ const q=context({encrypted:JSON.stringify({courses:[],grades:[],plans:[{name:'总学分',need:90,done:20}],auto:false})});
+ q.click('sync');assert.equal(q.ctx.location.href,'https://keban.invalid/cmd/web-auto');assert.equal(q.el('#sheet').open,false);
+ q.click('secure');assert.equal(q.ctx.location.href,'https://keban.invalid/cmd/direct-auto');
+});
+test('网页预览不预填内容，不主动联系教务，不持久化成绩',()=>{
+ const p=context({native:false});noRecords(p);
+ assert.match(p.html(),/导入我的数据/);p.click('sync');assert.doesNotMatch(p.sheet(),/http:|https:|\.gdufe\.edu\.cn/);
+ for(const k of ['plans','courses','grades']){p.click('paste:'+k);assert.doesNotMatch(p.sheet(),/填入格式示例|管理学|博学楼|150\\t108/);}
+ record(p,2);assert.match(p.html(),/还差<\/span><b>1/);
+ assert.equal(p.store.size,0);assert.deepEqual(p.calls,[]);noRecords(context({native:false,initial:p.store}));
+});
+function record(p,done){
+ p.events.submit({preventDefault(){},target:{id:'edit',fields:{kind:'plans',idx:'-1',name:'总学分',need:'3',done:String(done)},querySelector:p.el}});
+}
+test('空响应、解析失败和撤销预览时仍保留无记录登录页',()=>{
+ const p=context();p.ctx.window.receiveSchool('{}');noRecords(p);assert.equal(p.state(),null);
+ p.click('close');p.ctx.window.receiveSchool('not json');noRecords(p);assert.equal(p.state(),null);
+ p.ctx.window.receiveSchool(JSON.stringify({grades:{grades:[{name:'课程甲',score:'85',credit:3}]}}));
+ p.click('close');noRecords(p);assert.equal(p.state(),null);
+});
+test('退出登录同时清理本机记录、上次备份和筛选内容，再打开没有残留数据',()=>{
+ const real={grades:[{name:'FIRST_USER',term:'第一学期',credit:3,score:'82',type:'必修'}],plans:[],courses:[],auto:true};
+ const p=context({initial:[[key,JSON.stringify(real)],[key+'.prev',JSON.stringify(real)]]});
+ p.click('progress');assert.match(p.html(),/FIRST_USER/);p.click('settings');p.click('clear');
+ assert.match(p.sheet(),/确认退出并清除/);
+ p.click('clearAll');assert.equal(p.state(),null);assert.equal(p.store.size,0);
+ assert.equal(p.ctx.location.href,'https://keban.invalid/cmd/logout');noRecords(p);noRecords(context({initial:p.store}));
+});
+test('当五项均一致时自动更新，不完整的读取保留旧数据，导入文本只当文字显示',()=>{
+ const p=context(),name='<img src=bad onerror=bad>';
+ const parts={courses:{term:'2026-2027-1',courses:[{name,day:3,first:1,last:2,weeks:'1-18'}]},
+  calendar:{term:'2026-2027-1',start:'2026-09-07'},curriculum:{targets:{甲:3},total:3},progress:[{name:'甲',need:3,done:1,items:[{name:'课程甲',credit:1,acquired:1}]}],
+  grades:{grades:[{name:'课程甲',score:'82',credit:1}]}};
+ const send=()=>p.ctx.window.receiveSchool(JSON.stringify(parts));
+ send();assert.equal(p.state().plans[0].need,3);assert.equal(Object.hasOwn(p.state(),'demo'),false);
+ p.click('table');assert.doesNotMatch(p.html(),/<img src=bad/);assert.match(p.html(),/&lt;img/);
+ parts.progress[0].done=2;delete parts.grades;send();
+ assert.equal(p.state().plans[0].done,1);assert.match(p.sheet(),/核对同步内容/);
+ p.click('confirm');assert.equal(p.state().plans[0].done,2);assert.equal(p.state().grades.length,1);
+ p.click('settings');assert.doesNotMatch(p.sheet(),/恢复上一版/);assert.equal(p.store.size,0);
+ p.click('clearAll');assert.equal(p.state(),null);noRecords(p);
+});
+test('旧版记录安全转换后移除明文，密文优先，迁移失败保留原资料并暂停同步',()=>{
+ const record=JSON.stringify({courses:[],grades:[],plans:[{name:'总学分',need:90,done:60}],extra:0,other:'discard'});
+ const initial=[[key,record],[key+'.prev',record],[key+'.auto','off']];
+ const p=context({initial});
+ assert.equal(p.store.size,0);assert.equal(p.state().plans[0].done,60);assert.equal('other' in p.state(),false);
+ assert.deepEqual(p.calls,['read','save','ready']);
+ const q=context({initial,encrypted:record.replace('60','61')});
+ assert.equal(q.state().plans[0].done,61);assert.equal(q.store.size,0);assert.deepEqual(q.calls,['read','ready']);
+ const failed=context({initial,fail:'save'});
+ assert.equal(failed.store.get(key),record);assert.match(failed.html(),/暂停导入和同步/);assert.doesNotMatch(failed.html(),/登录并同步全部/);
+ assert.equal(failed.state(),null);assert.equal(failed.calls.includes('ready'),false);
+});
+test('验证锁屏之前和密文损坏时，不展示成绩也不覆盖原文件',()=>{
+ const data=JSON.stringify({courses:[],grades:[],plans:[{name:'总学分',need:90,done:61}]});
+ for(const mode of ['locked','error','data:bad-json']){
+  const p=context({mode,encrypted:data});noRecords(p);
+  assert.equal(p.state().plans[0].done,61);assert.doesNotMatch(p.html(),/登录并同步全部/);assert.deepEqual(p.calls,['read']);
+ }
+});
+test('没有设备锁时只在内存查看，加密失败不回退到明文写入',()=>{
+ const p=context({mode:'temporary'});assert.match(p.html(),/未设置手机锁屏/);
+ record(p,2);assert.match(p.html(),/还差<\/span><b>1/);assert.equal(p.state(),null);assert.equal(p.store.size,0);
+ const fail=context({fail:'save'});record(fail,2);noRecords(fail);assert.equal(fail.store.size,0);
+ assert.match(fail.el('#flash').textContent,/不会改用明文/);
+});
+test('网页不会自动展现旧版账号，用户确认后仅临时打开并清理旧版记录',()=>{
+ const data=JSON.stringify({courses:[],grades:[],plans:[{name:'总学分',need:90,done:61}]});
+ const p=context({native:false,initial:[[key,data],[key+'.prev',data]]});
+ noRecords(p);assert.match(p.html(),/处理旧版/);p.click('legacy');p.click('legacyOpen');
+ assert.match(p.html(),/还差<\/span><b>29/);assert.equal(p.store.size,0);assert.equal(p.calls.length,0);
+});
+test('个人编辑的撤销只保留在内存中，退出后清除，删除失败不误报退出成功',()=>{
+ const v=JSON.stringify({courses:[],grades:[],plans:[{name:'专业分类',need:20,done:12}]});
+ const p=context({encrypted:v});record(p,2);p.click('settings');assert.match(p.sheet(),/恢复上一版/);
+ const reopened=context({encrypted:JSON.stringify(p.state())});reopened.click('settings');assert.doesNotMatch(reopened.sheet(),/恢复上一版/);
+ p.click('restore');assert.equal(p.state().plans.length,1);p.click('clearAll');p.click('restore');noRecords(p);
+ const f=context({encrypted:v,fail:'wipe'});assert.equal(f.ctx.location.href,'https://keban.invalid/cmd/auto-web');f.ctx.location.href='';f.click('clearAll');assert.match(f.html(),/无法确认清除/);assert.equal(f.ctx.location.href,'');
+});
+test('校区只保留广州校区和佛山校区：设置项只显示校区名，不显示作息与开始时间说明',()=>{
+ const base={term:'2026-2027-1',start:'2026-09-07',courses:[],grades:[],plans:[{name:'总学分',need:90,done:20}],autoSync:false};
+ const p=context({encrypted:JSON.stringify(base)});
+ p.click('settings');assert.match(p.sheet(),/>广州校区</);
+ assert.doesNotMatch(p.sheet(),/作息|节次时间|仅显示节次|自定义上课时间|8:00 开始|8:30 开始/);
+ p.click('times');assert.match(p.sheet(),/>广州校区<\/button>/);assert.match(p.sheet(),/>佛山校区<\/button>/);assert.doesNotMatch(p.sheet(),/作息|<small>|（|）|确认时间|只显示节次|8:00 开始|8:30 开始/);assert.match(p.sheet(),/选择所在校区即可切换。/);
+ p.click('area:gz');assert.equal(p.state().periods.length,12);assert.equal(p.state().periods[0],'08:00-08:45');assert.equal(p.state().periods[11],'21:25-22:10');assert.equal(p.el('#flash').textContent,'已切换为广州校区');assert.match(p.sheet(),/data-a="area:gz"[^>]*class="selected"|class="selected"[^>]*data-a="area:gz"/);
+ p.click('area:fs');assert.equal(p.state().periods[0],'08:30-09:15');assert.equal(p.state().periods[3],'11:05-11:50');assert.equal(p.state().periods[8],'18:30-19:15');assert.equal(p.state().periods[11],'21:05-21:50');assert.equal(p.el('#flash').textContent,'已切换为佛山校区');
+ p.click('close');p.click('settings');assert.match(p.sheet(),/>佛山校区</);assert.doesNotMatch(p.sheet(),/作息|8:00 开始|8:30 开始/);
+ p.click('close');p.click('table');assert.match(p.html(),/08:30/);
+})
+test('教学周只保留到第 18 周：不出现 19 周以后，翻页也停在 18 周',()=>{
+ const base={term:'2026-2027-1',start:'2026-09-07',courses:[{name:'课程甲',day:1,first:1,last:2,weeks:'1-16'}],grades:[],plans:[{name:'总学分',need:90,done:20}],autoSync:false};
+ const p=context({encrypted:JSON.stringify(base)});
+ p.click('table');p.click('weeks');const sh=p.sheet();
+ assert.match(sh,/data-a="week:18"/);assert.doesNotMatch(sh,/data-a="week:19"/);assert.doesNotMatch(sh,/data-a="week:30"/);
+ for(let i=0;i<40;i++)p.click('next');assert.match(p.html(),/第 18 周/);assert.doesNotMatch(p.html(),/第 19 周/);
+ const late=context({encrypted:JSON.stringify({...base,courses:[{name:'课程乙',day:2,first:1,last:2,weeks:'1-20'}]})});
+ late.click('table');late.click('weeks');assert.doesNotMatch(late.sheet(),/data-a="week:19"|data-a="week:20"/);
+ for(let i=0;i<40;i++)late.click('next');assert.match(late.html(),/第 18 周/);
+})
+test('每个学期教学周固定 1–18 循环：手动录入超过 18 周的课程会被拒绝',()=>{
+ const p=context({encrypted:JSON.stringify({courses:[],grades:[],plans:[{name:'总学分',need:90,done:20}],autoSync:false})});
+ p.events.submit({preventDefault(){},target:{id:'edit',fields:{kind:'courses',idx:'-1',name:'课程甲',day:'1',period:'1-2',weeks:'1-20'},querySelector:p.el}});
+ assert.match(p.el('.error').textContent,/1–18 周/);assert.equal(p.state().courses.length,0);
+ p.events.submit({preventDefault(){},target:{id:'edit',fields:{kind:'courses',idx:'-1',name:'课程甲',day:'1',period:'1-2',weeks:'1-18'},querySelector:p.el}});
+ assert.equal(p.state().courses.length,1);assert.equal(p.state().courses[0].weeks,'1-18');
+})
+test('已有记录且开启自动同步时打开应用即自动联网同步，关闭后不联网',()=>{
+ const on=context({encrypted:JSON.stringify({courses:[],grades:[],plans:[{name:'总学分',need:90,done:20}]})});
+ assert.equal(on.ctx.location.href,'https://keban.invalid/cmd/auto-web');
+ on.ctx.location.href='';on.ctx.window.__kebanResume();assert.equal(on.ctx.location.href,'');
+ on.click('settings');assert.match(on.sheet(),/打开应用自动同步/);assert.match(on.sheet(),/已开启/);
+ on.click('autoSync');assert.equal(on.state().autoSync,false);assert.match(on.el('#flash').textContent,/已关闭打开应用自动同步/);
+ assert.equal(on.ctx.location.href,'');on.ctx.window.__kebanResume();assert.equal(on.ctx.location.href,'');
+ const off=context({encrypted:JSON.stringify({courses:[],grades:[],plans:[{name:'总学分',need:90,done:20}],webVPN:false,autoSync:false})});
+ assert.equal(off.ctx.location.href,'');
+ off.click('settings');off.click('autoSync');assert.equal(off.state().autoSync,true);
+})
+test('离开网页时清空页面和撤销缓存，防止浏览器返回时出现成绩',()=>{
+ const p=context({native:false});record(p,1);p.click('settings');
+ assert.match(p.html(),/还差/);p.events.pagehide();noRecords(p);assert.equal(p.sheet(),'');assert.equal(p.state(),null);
+});
+test('打开应用不再要求密码或指纹锁定，设置中也没有立即锁定',()=>{
+ const p=context();record(p,1);p.click('settings');assert.doesNotMatch(p.sheet(),/立即锁定|解锁查看/);
+ p.click('lock');assert.equal(p.ctx.location.href,'');
+ assert.doesNotMatch(p.html(),/已锁定/);
+ p.click('privacy');assert.match(p.sheet(),/无需再输入密码或指纹/);assert.doesNotMatch(p.sheet(),/系统锁屏验证/);
+ const m=context({mode:'temporary'});record(m,1);m.click('settings');assert.doesNotMatch(m.sheet(),/立即锁定/);
+});
+test('仅允许来自相应查询页的类别，不接收成绩查询中夹带的学分和课表',()=>{
+ const p=context();p.ctx.window.receiveSchool(JSON.stringify({grades:{
+ grades:[{name:'课程甲',score:'90',credit:1}],plans:[{name:'总学分',need:90,done:90}],courses:[{name:'课程甲',day:1,first:1,last:1,weeks:'1'}]}}));
+ assert.equal(p.state(),null);assert.match(p.sheet(),/核对同步内容/);p.click('confirm');
+ assert.equal(p.state().grades.length,1);assert.equal(p.state().plans.length,0);assert.equal(p.state().courses.length,0);
+});
+test('完整同步记住加密入口。手动刷新整批更新，成绩条数减少时不自动覆盖',()=>{
+ const p=context(),term='2026-2027-1';
+ const all={courses:{term,courses:[{name:'甲',day:2,first:1,last:2,weeks:'1-14'}]},calendar:{term,start:'2026-09-07'},
+  grades:{grades:[{name:'甲',credit:2,score:'90'},{name:'乙',credit:1,score:'90'}]},
+  progress:[{name:'必修',need:3,done:3,items:[{name:'甲',credit:2,acquired:2},{name:'乙',credit:1,acquired:1}]}],curriculum:{total:3,targets:{必修:3}}};
+ p.ctx.window.receiveSchool(JSON.stringify(all),false);
+ assert.equal(p.el('#sheet').open,false);assert.equal(p.state().webVPN,false);
+ assert.match(p.el('#flash').textContent,/同步完成/);
+ p.click('sync');assert.equal(p.ctx.location.href,'https://keban.invalid/cmd/direct-auto');
+ all.grades.grades.pop();all.progress[0].done=2;all.progress[0].items.pop();
+ p.ctx.window.receiveSchool(JSON.stringify(all),false);
+ assert.equal(p.state().grades.length,2);assert.match(p.sheet(),/条数变少/);
+});
+test('校方整批同步后课表与绩点、排名、考试和课程分类自动联动，调课后替换旧时段',()=>{
+ const p=context(),term='2026-2027-1';
+ const part={courses:{term,courses:[{name:'练习甲',day:1,first:1,last:2,weeks:'1-18',place:'旧教室'}]},
+  calendar:{term,start:'2026-09-07'},grades:{metrics:{gpa:3.67,rank:5,size:90,date:'2026-09-05'},grades:[{name:'练习乙',credit:3,score:'87',term:'2025-2026-2'}]},
+  progress:[{name:'必修',need:7,done:3,items:[{name:'练习甲',credit:4,acquired:0},{name:'练习乙',credit:3,acquired:3}]}],curriculum:{total:7,targets:{必修:7}},
+  exams:[['练习甲','上午','校区','考试教室','A']],messages:[]};
+ const send=()=>p.ctx.window.receiveSchool(JSON.stringify(part));
+ send();assert.equal(p.el('#sheet').open,false);assert.doesNotMatch(p.html(),/3\.67|专业排名/);
+ p.click('progress');assert.match(p.html(),/3\.67/);assert.match(p.html(),/专业排名/);
+ p.click('performance');assert.match(p.sheet(),/第 5 名 \/ 90 人/);assert.match(p.sheet(),/2026-09-05/);p.click('close');
+ p.click('campus:exams');assert.match(p.sheet(),/考试教室/);p.click('close');
+ p.click('progress');assert.match(p.html(),/在修 1 门 \/ 4 学分/);
+ p.click('module:0');assert.match(p.sheet(),/练习甲/);assert.match(p.sheet(),/在修 4 学分/);p.click('close');
+ p.click('table');assert.match(p.html(),/旧教室/);assert.doesNotMatch(p.html(),/添加课程|校准节次|手动|设置第一周/);
+ part.courses.courses[0].place='新教室';part.courses.courses[0].day=4;send();
+ p.click('table');assert.doesNotMatch(p.html(),/旧教室/);assert.match(p.html(),/新教室/);
+ const reopened=context({encrypted:JSON.stringify(p.state())});assert.equal(reopened.state().metrics.rank,5);assert.match(reopened.html(),/<b>考试安排<\/b>/);
+ part.courses.courses=[];send();assert.equal(p.state().courses.length,1);
+ part.courses.emptyTerm=true;send();assert.equal(p.state().courses.length,0);
+});
+test('周历不匹配时不让用户填日期，不把残缺课表写入存储',()=>{
+ const p=context();p.ctx.window.receiveSchool(JSON.stringify({courses:{term:'2026-2027-1',courses:[{name:'课甲',day:2,first:1,last:2,weeks:'1-18'}]}}));
+ assert.equal(p.state(),null);assert.doesNotMatch(p.sheet(),/firstMonday|type="date"/);assert.match(p.sheet(),/学校周历/);
+});
+
+function progressFixture(need=10,acquired=0){
+ const items=[{name:'课程甲',code:'A',credit:4,acquired,sub:'方向',quota:need},
+              {name:'课程乙',code:'B',credit:3,acquired:3,sub:'方向',quota:need}];
+ const term='2026-2027-1';
+ const course={name:'课程甲',code:'A',day:1,first:1,last:2,weeks:'1-18',teacher:'样例教师',place:'样例地点'};
+ return {term,start:'2026-09-07',plans:[{name:'总学分',need,done:3+acquired},{name:'必修',need,done:3+acquired,items}],
+  courses:[course,{...course,day:3}],grades:[{name:'课程乙',code:'B',type:'必修',term:'2025-2026-2',credit:3,score:'87'}],
+  metrics:{gpa:3.77,rank:17,size:130},combine:true};
+}
+test('各类学分同时显示绿色已修和黄色在修，重复排课只算一次，毕业缺口保留',()=>{
+ const p=context({encrypted:JSON.stringify(progressFixture())});p.click('progress');
+ assert.match(p.html(),/earnedFill" style="width:30%/);assert.match(p.html(),/takingFill" style="width:40%/);
+ assert.match(p.html(),/缺 7/);assert.match(p.html(),/在修 1 门 \/ 4 学分/);
+ p.click('module:0');assert.match(p.sheet(),/creditRow taking/);assert.match(p.sheet(),/creditRow earned/);
+ assert.match(p.sheet(),/subTaking">在修 4/);assert.match(p.sheet(),/还差 7/);
+});
+test('超过分类上限的在修课程仍然可见，已认定后由黄变绿且不重复计分',()=>{
+ const p=context({encrypted:JSON.stringify(progressFixture(3))});p.click('progress');
+ assert.match(p.html(),/class="requirement"/);assert.match(p.html(),/takingFill" style="width:57\.14%/);
+ const d=progressFixture(10,4);d.grades.push({name:'课程甲',code:'A',term:d.term,score:'93',credit:4,type:'必修'});
+ const q=context({encrypted:JSON.stringify(d)});q.click('progress');
+ assert.match(q.html(),/earnedFill" style="width:70%/);assert.match(q.html(),/takingFill" style="width:0%/);
+ assert.match(q.html(),/缺 3/);q.click('module:0');assert.doesNotMatch(q.sheet(),/creditRow taking/);
+});
+test('一键截图脱敏遮住成绩、排名、老师、地点及冲突弹窗，切回后不改变记录',()=>{
+ const d=progressFixture(),p=context({encrypted:JSON.stringify(d)});
+ assert.doesNotMatch(p.html(),/3\.77/);assert.match(p.el('#bar').innerHTML,/开启截图脱敏/);
+ p.click('progress');assert.match(p.html(),/3\.77/);
+ p.click('mask');assert.doesNotMatch(p.html(),/3\.77|17<em>|样例地点|样例教师/);
+ p.click('progress');assert.doesNotMatch(p.html(),/>87<|3\.77/);
+ p.click('grade:0');assert.equal(p.el('#sheet').open,false);
+ p.click('table');assert.doesNotMatch(p.html(),/样例地点|样例教师/);
+ p.click('course:0');assert.doesNotMatch(p.sheet(),/样例地点|样例教师/);p.click('close');
+ p.click('conflict:0');assert.doesNotMatch(p.sheet(),/样例地点|样例教师/);p.click('close');
+ p.click('mask');p.click('progress');assert.match(p.html(),/>87<|3\.77/);
+ assert.deepEqual(p.state(),d);
+});
+test('欢迎页可清除会话，未填任何账号时也不保留个人记录',()=>{
+ const p=context();p.click('how');assert.match(p.sheet(),/清除校方登录状态/);
+ p.click('forgetSession');assert.equal(p.ctx.location.href,'https://keban.invalid/cmd/forget-login');noRecords(p);
+});
+
+
+test('官方模块已获为 0 时显示 0 与缺口，不显示待同步',()=>{
+ const p=context({encrypted:JSON.stringify({term:'2026-2027-1',start:'2026-09-07',plans:[{name:'总学分',need:59,done:0},{name:'通识课必修',need:49,done:0,items:[]}],courses:[],grades:[]})});
+ p.click('progress');
+ assert.match(p.html(),/<b>0<\/b> \/ 49/);
+ assert.match(p.html(),/不|还差/);
+ assert.doesNotMatch(p.html(),/待同步/);
+});
+
+test('辅修课程在学期课程单独列出，主修在修学分不计入',()=>{
+ const term='2026-2027-1',slot=(name,code,day,type,nature)=>({name,code,day,first:1,last:2,weeks:'1-16',type,nature});
+ const p=context({encrypted:JSON.stringify({term,plans:[{name:'专业课必修',need:10,done:0,items:[{name:'主修课甲',code:'A',credit:3}]}],
+  courses:[slot('主修课甲','A',1,'专业课必修'),slot('辅修课乙','B',2,'辅修'),slot('辅修课丙','C',3,'专业课必修','辅修')],grades:[]})});
+ p.click('progress');assert.match(p.html(),/在修 1 门 \/ 3 学分/);
+ p.click('semester');assert.match(p.sheet(),/辅修课程 · 2 门（不计入主修学分）/);assert.match(p.sheet(),/辅修课乙/);assert.match(p.sheet(),/辅修课丙/);
+ p.click('close');
+});
+
+test('学业成绩合并进学业进度页，底部导航只保留首页、课表、学业进度',()=>{
+ const p=context({encrypted:JSON.stringify(progressFixture())});
+ const bar=p.el('#bar').innerHTML;
+ assert.match(bar,/data-a="progress"/);assert.doesNotMatch(bar,/data-a="grades"/);
+ assert.match(bar,/data-a="table"/);assert.doesNotMatch(bar,/data-a="grades"/);
+ p.click('progress');
+ assert.match(p.html(),/id="gradesSection"/);assert.match(p.html(),/class="row gradesHead"><h2>学业成绩<\/h2>/);assert.match(p.html(),/学分计算说明/);
+ assert.match(p.html(),/class="card grades"/);assert.match(p.html(),/>87</);
+ const list=p.html().split('id="results"')[1].split('calcLink')[0];
+ assert.match(list,/class="gmeta"/);assert.doesNotMatch(list,/>B</);
+ p.click('tab:全部');assert.match(p.html(),/>87</);
+ p.click('scrollGrades');assert.match(p.html(),/id="gradesSection"/);
+});
+
+const testCourse=(name,day,first,last,type)=>({name,day,first,last,type,weeks:'1-16',place:'测试地点',teacher:'测试老师'});
+const schoolTerm='2026-2027-1',schoolStart='2026-09-07';
+const schedule=rows=>context({encrypted:JSON.stringify({start:schoolStart,term:schoolTerm,courses:rows,grades:[],plans:[]})});
+test('配色跨周、跨视图与调序一致，时段选择可以保存，截图脱敏在新列表生效',()=>{
+ const rows=[testCourse('甲',4,1,2,'必修'),testCourse('乙',1,5,6,'限选'),testCourse('丙',2,9,11,'实践'),testCourse('丁',3,5,6,'辅修'),testCourse('戊',4,3,4,'')];
+ function check(p){
+  p.click('table');p.click('week:16');
+  const tones=()=>Array.from(p.html().matchAll(/class="lessonblock" data-tone="(\w+)"[^>]*><b>([^<]+)<\/b>/g),m=>m[2]+m[1]);
+  assert.deepEqual(tones(),['乙elective','丙practice','丁minor','甲required','戊unknown']);
+  assert.match(p.html(),/必修.*选修.*实践.*辅修.*待分类/);
+  p.click('week:10');assert.equal(tones()[0],'乙elective');
+  p.click('colors');assert.match(p.sheet(),/按课程性质/);p.click('palette:time');
+  assert.match(p.html(),/第 10 周/);assert.deepEqual(tones(),['乙afternoon','丙evening','丁afternoon','甲morning','戊morning']);
+  p.click('mask');p.click('layout:list');assert.doesNotMatch(p.html(),/测试地点|测试老师/);
+  p.click('course:0');assert.doesNotMatch(p.sheet(),/测试地点|测试老师/);assert.match(p.sheet(),/按上课时段/);
+  const reopened=context({encrypted:JSON.stringify(p.state())});reopened.click('table');reopened.click('week:16');assert.match(reopened.html(),/上午.*下午.*晚上/);
+ }
+ check(schedule(rows));check(schedule([...rows].reverse()));
+});
+test('串联冲突全部显示在周视图、详情和列表里',()=>{
+ const p=schedule([testCourse('甲',3,4,5,'必修'),testCourse('乙',3,5,6,'选修'),testCourse('丙',3,6,7,'实践')]);
+ p.click('table');p.click('week:16');
+ const grid=p.html().split('class="row gridfoot"')[0];
+ assert.match(grid,/class="lessonblock overlaps".*grid-row:5\/span 4;grid-column:4/);
+ for(const name of ['甲','乙','丙'])assert.ok(grid.includes('<b>'+name+'</b>'));
+ p.click('conflict:0');assert.equal(p.sheet().match(/data-a="course:/g).length,3);p.click('close');
+ p.click('layout:list');assert.match(p.html(),/3 次课时间重叠/);
+});
+test('同学期少读一门或丢失末段周次时保留原表，完整同步保留配色、自动同步及校区偏好',()=>{
+ const p=context(),a=testCourse('课甲',1,1,2,'必修'),b=testCourse('课乙',3,9,11,'选修');
+ const part={courses:{term:schoolTerm,courses:[a,b]},calendar:{term:schoolTerm,start:schoolStart},
+  grades:{grades:[{name:'旧课',credit:2,score:'86',term:'2025-2026-2'}]},
+  progress:[{name:'必修',need:8,done:2,items:[{name:'课甲',credit:2,acquired:0}]}],
+  curriculum:{total:8,targets:{必修:8}}};
+ const send=()=>p.ctx.window.receiveSchool(JSON.stringify(part));
+ send();p.click('autoSync');p.click('palette:time');p.click('area:fs');p.click('close');
+ part.courses.courses=[a];send();assert.match(p.sheet(),/课乙.*已保留原课表/);assert.equal(p.state().courses.length,2);p.click('close');
+ part.courses.courses=[a,{...b,weeks:'1-8'}];send();assert.match(p.sheet(),/重新同步/);assert.equal(p.state().courses[1].weeks,'1-16');p.click('close');
+ part.courses.courses=[a,{...b,day:4,place:'新地点'}];send();
+ assert.equal(p.state().courses[1].place,'新地点');assert.equal(p.state().colorMode,'time');assert.equal(p.state().autoSync,false);assert.equal(p.state().periods[0],'08:30-09:15');
+});
