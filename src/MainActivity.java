@@ -106,7 +106,7 @@ public final class MainActivity extends Activity {
         // Never restore a pre-upgrade login route.
         getSharedPreferences("school",MODE_PRIVATE).edit().remove("direct").apply();
         root=new FrameLayout(this);
-        root.setBackgroundColor(0xfff4f6fa);
+        root.setBackgroundColor(0xfff3f4f8);
         setContentView(root);
         if(Build.VERSION.SDK_INT>=30)root.setOnApplyWindowInsetsListener((v,insets)->{
             android.graphics.Insets s=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout()|android.view.WindowInsets.Type.ime());

@@ -2,7 +2,7 @@
 'use strict';
 const K=createKebanCore(), native=document.querySelector('meta[name=client]').content==='android';
 // 与 AndroidManifest.xml 的 versionName 保持一致（测试会校验）。
-const APP_VERSION='1.10.9';
+const APP_VERSION='2.0.0';
 const $=s=>document.querySelector(s);
 const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={
@@ -197,8 +197,9 @@ function nextClass(){
 function top(){
  const bar=$('#bar'),keys=Object.keys(routes),cur=Math.max(0,keys.indexOf(page));
  const pill=`<i class="navPill" aria-hidden="true" style="transform:translateX(${cur*100}%)"></i>`;
- const navHtml=pill+keys.map((k,i)=>act(k,icon(routes[k][0],21)+routes[k][1],i===cur?'active':'')).join('');
- const toolsHtml=`${act('sync',icon('sync',18)+(native?(verificationNeeded?'完成校方验证':'同步全部'):'导入'),'primary small')}${act('mask',icon(screenshot?'hidden':'eye',20),'round maskButton',screenshot?'关闭截图脱敏':'开启截图脱敏')}${act('settings',icon('gear',22),'round','设置')}`;
+ const navHtml=pill+keys.map((k,i)=>{const item=act(k,icon(routes[k][0],21)+routes[k][1],i===cur?'active':'',routes[k][1]);return i===cur?item.replace('class="active"','class="active" aria-current="page"'):item;}).join('');
+ const syncLabel=native?(verificationNeeded?'完成校方验证':'同步全部'):'导入';
+ const toolsHtml=`${act('sync',icon('sync',18)+'<span class="syncLabel">'+syncLabel+'</span>','primary small syncButton'+(verificationNeeded?' verifyButton':''),syncLabel)}${act('mask',icon(screenshot?'hidden':'eye',20),'round maskButton',screenshot?'关闭截图脱敏':'开启截图脱敏')}${act('settings',icon('gear',22),'round','设置')}`;
  const existing=bar.querySelector?bar.querySelector('nav'):null;
  if(existing&&existing.classList&&bar.querySelector('.navwrap')){
   keys.forEach((k,i)=>{
@@ -219,6 +220,7 @@ function hero(){
  const greet=hour<6?'夜深了':hour<12?'上午好':hour<14?'中午好':hour<18?'下午好':'晚上好';
  const week=!db.start?'周历待确认':active()>0&&active()<=termWeeks()?'第 '+active()+' 周':'学期外';
  return `<section class="hero"><div>
+ <div class="heroEyebrow"><span class="heroStatusDot"></span>学习概览</div>
  <h1>${greet}，同学<span class="${night?'evening':'daylight'}">${icon(night?'moon':'sun',26)}</span></h1>
  <p>${K.shortDate(iso)}　星期${days[K.weekday(iso)-1]}<i></i>${week}</p>
  ${nextClass()}</div></section>`;
@@ -359,7 +361,7 @@ function overview(s){
 function home(){
  const s=K.stats(db);
  const stamp=key=>db.history[key]?dt(db.history[key]):'待更新';
- return `${hero()}${updateBanner()}<div class="dashboard">${agenda(chosen,toneMap(s))}${overview(s)}</div>${campusDeck()}
+ return `${hero()}${verificationNeeded?'<section class="card verifyNotice" role="status"><div><b>需要校方验证</b><small>验证完成后将接着同步学业信息。</small></div>'+act('verifyLogin','去验证','primary small')+'</section>':''}${updateBanner()}<div class="dashboard">${agenda(chosen,toneMap(s))}${overview(s)}</div>${campusDeck()}
  <div class="foot"><span>课表 ${stamp('courses')}</span><span>学分 ${stamp('plans')}</span>${act('settings','管理数据','link')}</div>`;
 }
 const byTime=(a,b)=>a.day-b.day||a.first-b.first||a.last-b.last||a.name.localeCompare(b.name,'zh-CN');
@@ -423,12 +425,15 @@ function table(){
  if(!db.start)return heading('学期课表')+'<section class="card">'+blank('请先同步课表或设置第一周日期','term','设置学期')+act('sync','导入课表','soft wide')+'</section>';
  const monday=K.offset(db.start,(viewWeek-1)*7),week=weekClasses(),groups=weekGroups(week),tones=toneMap();
  const list=scheduleView==='list',overlaps=groups.filter(g=>g.items.length>1);
+ const prev=act('prev',icon('left',18),'round','上一周').replace('<button ',viewWeek<=1?'<button disabled ':'<button ');
+ const next=act('next',icon('right',18),'round','下一周').replace('<button ',viewWeek>=termWeeks()?'<button disabled ':'<button ');
  const picker=`<div class="segment layoutPick" role="group" aria-label="课表视图">${act('layout:grid',icon('calendar',18),list?'':'selected','周课表')}${act('layout:list',icon('list',18),list?'selected':'','按天查看完整课名')}</div>`;
- return `<section class="card weekcard" aria-label="学期课表">
- <div class="row wktools">${act('prev',icon('left',18),'round','上一周')}${act('weeks','第 '+viewWeek+' 周'+icon('down',15),'weeksel')}${act('next',icon('right',18),'round','下一周')}<span>${K.shortDate(monday)} – ${K.shortDate(K.offset(monday,6))}</span>${act('current','本周','link')}${picker}</div>
+ return `<header class="scheduleTitle"><div><h1>课程表</h1><p>${K.shortDate(monday)} – ${K.shortDate(K.offset(monday,6))}<span> · ${week.length} 次课</span></p></div>${native?act('times',timeLabel()+icon('down',13),'campusChip','切换校区'):act('term','学期设置'+icon('right',13),'campusChip')}</header>
+ <section class="card weekcard" aria-label="学期课表">
+ <div class="row wktools">${prev}${act('weeks','第 '+viewWeek+' 周'+icon('down',15),'weeksel')}${next}<span>${K.shortDate(monday)} – ${K.shortDate(K.offset(monday,6))}</span>${act('current','本周','link')}${picker}</div>
  ${courseLegend()}
  ${list?calendarList(monday,groups,tones):calendarGrid(monday,groups,tones)}
- <div class="row gridfoot"><span>${e(db.term)} · 共 ${week.length} 次课</span>${native?act('times',(timeArea()?timeLabel():'选择校区')+icon('down',12),'link'):act('term','学期设置','link')}</div>
+ <div class="row gridfoot"><span>${e(db.term)} · 共 ${week.length} 次课</span>${act(list?'layout:grid':'layout:list',list?'周课表'+icon('calendar',13):'完整课名'+icon('list',13),'link')}</div>
  ${overlaps.length&&!list?act('layout:list',icon('info',15)+overlaps.length+' 处时间重叠，展开查看','collision wide'):''}</section>
  ${db.unplaced.length?'<section class="card all">'+title('时间待定')+'<p class="hint">教务已列出以下课程，待排课后再显示到周课表。</p>'+db.unplaced.map(n=>'<div class="simple">'+e(n)+'</div>').join('')+'</section>':''}
  <section class="card all">${title('全部排课',native?'<small>'+dt(db.history.courses)+'</small>':act('addcourse',icon('plus',18)+'添加课程','link'))}
@@ -441,7 +446,7 @@ function simpleRow(a,label,sub='',value='',state=''){
 function progress(){
  const s=K.stats(db);
  const review=s.modules.some(x=>x.official)&&!s.composed;
- return `${heading('学业进度',act('details',icon('info',17)+'统计说明','link'))}
+ return `<header class="progressTitle row"><div><h1>学业进度</h1><p>主修学分 · 成绩与排名</p></div>${act('details',icon('info',17)+'统计说明','campusChip')}</header>
  <div class="columns"><div class="stack"><section class="card overview">${title('主修学分',act('plan','核对要求','link'))}${metrics(s)}
  ${s.composed&&s.byModule!==s.gap?'<p class="warning">各模块缺口合计 '+s.byModule+' 学分，其他模块超额学分不一定可以抵扣。</p>':''}
  ${review?'<p class="warning">模块尚未确认是否可以相加。</p>':''}
@@ -900,7 +905,7 @@ case 'weeks':sheet('选择教学周','<div class="weeks">'+Array.from({length:te
  }break;
  case 'clear':sheet(native?'退出登录':'清除本机数据','<p>将清除校方登录状态，删除本机课表、成绩、学分、备份和设置，无法恢复。学校的原始记录不会改变。</p>'+act('clearAll',native?'确认退出并清除':'确认清除','danger wide')+act('close','取消','link wide'));break;
  case 'clearAll':{
-  screenshot=false;scheduleView='grid';
+  screenshot=false;scheduleView='grid';verificationNeeded=false;
   const hadLegacy=oldWeb;previous=pending=null;kw=filter=courseKw='';db=newData();oldWeb=false;
   dialog.close();dialog.innerHTML='';$('#flash').textContent='';
   let cleared=true;
