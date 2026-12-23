@@ -6,6 +6,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import android.content.Intent;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -21,6 +23,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.webkit.*;
 import android.widget.*;
 import java.io.*;
+import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import org.json.*;
@@ -29,6 +32,11 @@ import org.json.*;
 public final class MainActivity extends Activity {
     static final String BASE="https://keban.invalid/";
     static final String GUIDE="https://xxb.gdufe.edu.cn/2023/0918/c11504a195544/page.htm";
+    static final String UPDATE_REPO="weijunyao0807-git/guangcai-xueban";
+    static final String UPDATE_PAGE="https://github.com/"+UPDATE_REPO+"/releases/latest";
+    static final String UPDATE_API="https://api.github.com/repos/"+UPDATE_REPO+"/releases/latest";
+    static final String UPDATE_DOWNLOAD="https://github.com/"+UPDATE_REPO+"/releases/download/";
+    static final long UPDATE_INTERVAL=6*60*60*1000L;
     static final int MATCH=-1, WRAP=-2, BLUE=0xff0675ef, INK=0xff1a2942, MUTED=0xff55657c;
     final Handler timer=new Handler(Looper.getMainLooper());
     SyncQueue plan=new SyncQueue();
@@ -67,7 +75,9 @@ public final class MainActivity extends Activity {
     LoginPanel login;
     boolean allowQuick,schoolReady,remembered,autoTried,showManualOnLogin,loginLoaded,pendingAuto,pendingAutoVPN;
     String lastCenter,sessionCenter;
-    boolean resuming;
+    boolean resuming,hiddenSync;
+    volatile boolean updateBusy,updateManualAfter,viewerReady;
+    volatile String updateUrl,pendingUpdate;
     private static final String SESSION="session-v15";
     int px(int dp){return Math.round(getResources().getDisplayMetrics().density*dp);}
     @Override public void onCreate(Bundle saved){
@@ -114,6 +124,9 @@ public final class MainActivity extends Activity {
                         forgetSession();forgetLogin();clearBrowser(()->Toast.makeText(MainActivity.this,"已清除校方登录状态和保存的登录信息",Toast.LENGTH_SHORT).show());
                     }
                     else if("guide".equals(cmd))showGuide();
+                    else if("check-update".equals(cmd))checkUpdate(true);
+                    else if("update-auto".equals(cmd))checkUpdate(false);
+                    else if("update".equals(cmd))openUpdate();
                     else if(("web-auto".equals(cmd)||"direct-auto".equals(cmd))&&legacyHandled)openPortal(cmd.startsWith("web-"));
                     else if(("auto-web".equals(cmd)||"auto-direct".equals(cmd))&&legacyHandled)autoSync(cmd.startsWith("auto-web"));
                 }
@@ -188,7 +201,10 @@ public final class MainActivity extends Activity {
             if("ready".equals(operation)){
                 legacyHandled=true;
                 if(!remembered)WebStorage.getInstance().deleteAllData();
-                answer.confirm("ok");return;
+                viewerReady=true;
+                answer.confirm("ok");
+                if(pendingUpdate!=null&&app!=null)app.post(this::flushUpdate);
+                return;
             }
             boolean read="read".equals(operation),wipe="wipe".equals(operation);
             if(!read&&!wipe&&!"save".equals(operation))throw new IOException("operation");
@@ -219,6 +235,8 @@ public final class MainActivity extends Activity {
         super.onResume();
         // WebView may not dispatch visibilitychange when returning to the app; let the viewer run its throttled auto sync check.
         if(!disposed&&app!=null)app.evaluateJavascript("window.__kebanResume&&window.__kebanResume()",null);
+        // Public GitHub release lookup; opened app, returned to foreground or network restored. Never waits for school login.
+        if(!disposed)checkUpdate(false);
     }
     @Override protected void onStop(){
         // 离开应用时只清理未提交的快捷登录输入，不再用密码或指纹重新锁定应用。
@@ -228,6 +246,151 @@ public final class MainActivity extends Activity {
     private void showGuide(){
         try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(GUIDE)));}
         catch(ActivityNotFoundException e){Toast.makeText(this,"请用浏览器查看广财教务部的校外访问指南",Toast.LENGTH_LONG).show();}
+    }
+    private static boolean updateUrlAllowed(String url){
+        if(url==null||url.length()>500||!url.startsWith(UPDATE_DOWNLOAD)||!url.endsWith(".apk"))return false;
+        for(char c:url.toCharArray())if(c<=0x20||c=='"'||c=='<'||c=='>'||c=='\\'||c=='`')return false;
+        return !url.contains("..");
+    }
+    private static int[] versionParts(String value){
+        if(value==null)return null;
+        String s=value.trim();
+        if(s.startsWith("v")||s.startsWith("V"))s=s.substring(1);
+        String[] p=s.split("\\.",-1);
+        if(p.length<2||p.length>3)return null;
+        int[] out=new int[3];
+        for(int i=0;i<p.length;i++){
+            String n=p[i];
+            if(n.isEmpty()||n.length()>6)return null;
+            for(int j=0;j<n.length();j++)if(n.charAt(j)<'0'||n.charAt(j)>'9')return null;
+            out[i]=Integer.parseInt(n);
+        }
+        return out;
+    }
+    private static int compareVersion(String left,String right){
+        int[] a=versionParts(left),b=versionParts(right);
+        if(a==null||b==null)return 0;
+        for(int i=0;i<3;i++)if(a[i]!=b[i])return a[i]>b[i]?1:-1;
+        return 0;
+    }
+    private String currentVersion(){
+        try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "";}
+    }
+    private static String limited(String value,int max){
+        if(value==null)return "";
+        String s=value.trim();
+        return s.length()>max?s.substring(0,max):s;
+    }
+    // Only a small public GitHub Release lookup leaves the device: no school cookies, account or academic data.
+    private void checkUpdate(boolean manual){
+        if(disposed)return;
+        if(updateBusy){if(manual)updateManualAfter=true;return;}
+        final String current=currentVersion();
+        if(!manual){
+            android.content.SharedPreferences prefs=getSharedPreferences("school",MODE_PRIVATE);
+            if(System.currentTimeMillis()-prefs.getLong("updateAt",0)<UPDATE_INTERVAL){
+                // Re-show the last confirmed newer release without another network request.
+                String v=prefs.getString("updateVersion",""),u=prefs.getString("updateUrl",""),n=prefs.getString("updateNotes","");
+                if(compareVersion(v,current)>0&&app!=null){
+                    if(updateUrlAllowed(u))updateUrl=u;
+                    try{
+                        JSONObject cached=new JSONObject();
+                        cached.put("ok",true);cached.put("version",v);cached.put("notes",n);cached.put("url",u);cached.put("manual",false);
+                        pushUpdate(cached.toString());
+                    }catch(Exception ignored){}
+                }
+                return;
+            }
+        }
+        updateBusy=true;
+        new Thread(()->{
+            JSONObject result=new JSONObject();
+            try{
+                HttpURLConnection c=(HttpURLConnection)new java.net.URL(UPDATE_API).openConnection();
+                c.setConnectTimeout(7000);c.setReadTimeout(9000);c.setUseCaches(false);
+                c.setInstanceFollowRedirects(false);
+                c.setRequestProperty("Accept","application/vnd.github+json");
+                c.setRequestProperty("User-Agent","guangcai-xueban");
+                try{
+                    int code=c.getResponseCode();
+                    if(code==200){
+                        java.io.ByteArrayOutputStream buf=new java.io.ByteArrayOutputStream();
+                        try(java.io.InputStream in=c.getInputStream()){
+                            byte[] b=new byte[4096];int n,total=0;
+                            while((n=in.read(b))>0){
+                                if(total+n>262144)throw new IOException("size");
+                                buf.write(b,0,n);total+=n;
+                            }
+                        }
+                        JSONObject rel=new JSONObject(new String(buf.toByteArray(),StandardCharsets.UTF_8));
+                        String tag=rel.optString("tag_name","");
+                        if(compareVersion(tag,current)>0){
+                            JSONArray assets=rel.optJSONArray("assets");
+                            String url=null;
+                            if(assets!=null)for(int i=0;i<assets.length()&&url==null;i++){
+                                JSONObject a=assets.optJSONObject(i);if(a==null)continue;
+                                String name=a.optString("name",""),u=a.optString("browser_download_url","");
+                                if(name.endsWith(".apk")&&updateUrlAllowed(u))url=u;
+                            }
+                            if(url!=null){
+                                String notes=limited(rel.optString("body",""),1500);
+                                updateUrl=url;
+                                result.put("version",tag);
+                                result.put("url",url);
+                                result.put("notes",notes);
+                                getSharedPreferences("school",MODE_PRIVATE).edit().putLong("updateAt",System.currentTimeMillis())
+                                    .putString("updateVersion",tag).putString("updateUrl",url).putString("updateNotes",notes).apply();
+                            }else{
+                                updateUrl=null;
+                                getSharedPreferences("school",MODE_PRIVATE).edit().putLong("updateAt",System.currentTimeMillis())
+                                    .remove("updateVersion").remove("updateUrl").remove("updateNotes").apply();
+                            }
+                        }else{
+                            updateUrl=null;
+                            getSharedPreferences("school",MODE_PRIVATE).edit().putLong("updateAt",System.currentTimeMillis())
+                                .remove("updateVersion").remove("updateUrl").remove("updateNotes").apply();
+                        }
+                        result.put("ok",true);
+                    }else result.put("error","http");
+                }finally{c.disconnect();}
+            }catch(Exception e){try{result.put("error","network");}catch(Exception ignored){}}
+            boolean show=manual;
+            if(updateManualAfter){show=true;updateManualAfter=false;}
+            try{result.put("manual",show);}catch(Exception ignored){}
+            final String payload=result.toString();
+            runOnUiThread(()->{
+                updateBusy=false;
+                if(!disposed)pushUpdate(payload);
+            });
+        }).start();
+    }
+    private void pushUpdate(String payload){
+        if(disposed||app==null)return;
+        if(!viewerReady){pendingUpdate=payload;return;}
+        pendingUpdate=null;
+        app.evaluateJavascript("window.__kebanUpdate&&window.__kebanUpdate("+payload+")",null);
+    }
+    private void flushUpdate(){
+        String payload=pendingUpdate;
+        if(payload!=null&&viewerReady)pushUpdate(payload);
+    }
+    private void openUpdate(){
+        String url=updateUrl;
+        if(!updateUrlAllowed(url))url=UPDATE_PAGE;
+        try{
+            Intent i=new Intent(Intent.ACTION_VIEW,Uri.parse(url));
+            i.addCategory(Intent.CATEGORY_BROWSABLE);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        }catch(ActivityNotFoundException|SecurityException e){
+            try{
+                ClipboardManager clip=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                clip.setPrimaryClip(ClipData.newPlainText("广财学伴更新",url));
+                Toast.makeText(this,"未找到浏览器，下载链接已复制",Toast.LENGTH_LONG).show();
+            }catch(Exception ignored){
+                Toast.makeText(this,"未找到浏览器，请手动打开 GitHub Releases 下载",Toast.LENGTH_LONG).show();
+            }
+        }
     }
     private void showTutorial(){
         if(stage==null||failed||portal==null)return;
@@ -352,6 +515,7 @@ public final class MainActivity extends Activity {
         status.setVisibility(View.VISIBLE);
     }
     void useSchoolPage(String message){
+        if(hiddenSync){abortHidden("自动同步需要校方验证，请手动点「同步全部」");return;}
         releaseLogin();allowQuick=false;status.setText(message);
         if(stageLabel!=null)stageLabel.setText("请按校方页面提示登录或验证");
     }
@@ -382,6 +546,9 @@ public final class MainActivity extends Activity {
                         status.setText("正在自动登录并同步…");
                         login=new LoginPanel(this,url,saved,secret);
                         login.startAuto();
+                    }else if(hiddenSync){
+                        abortHidden("自动同步需要重新登录，请手动点「同步全部」");
+                        return;
                     }else{
                         login=new LoginPanel(this,url);
                         status.setVisibility(View.GONE);
@@ -389,6 +556,8 @@ public final class MainActivity extends Activity {
                     }
                 }else useSchoolPage("请在上方校方页面完成登录或验证。");
             });
+        }else if(hiddenSync&&SchoolPages.passwordPage(url)){
+            abortHidden("自动同步需要重新登录，请手动点「同步全部」");
         }else if(!url.contains("/frontend_static/frontend/login/")){
             stageLabel.setText("请按校方页面提示登录或验证");
             status.setText("请在上方校方页面输入账号和密码完成登录。");
@@ -409,13 +578,17 @@ public final class MainActivity extends Activity {
     private void autoSync(boolean vpn){
         if(portal!=null||disposed||shield!=null||login!=null)return;
         if(!loginLoaded){pendingAuto=true;pendingAutoVPN=vpn;return;}
-        if(savedSecret==null||savedSecret.isEmpty())return;
-        openPortal(vpn);
+        // A still-valid school session can sync without a saved password; otherwise auto login needs stored credentials.
+        boolean hasSecret=savedSecret!=null&&!savedSecret.isEmpty();
+        if(!hasSecret&&!remembered)return;
+        // Automatic runs stay behind the main screen: never jump to a login page unless the user taps sync.
+        openPortal(vpn,true);
     }
-    private void openPortal(boolean vpn){
+    private void openPortal(boolean vpn){openPortal(vpn,false);}
+    private void openPortal(boolean vpn,boolean hidden){
         if(portal!=null)return;
         if(!legacyHandled||shield!=null||disposed)return;
-        failed=false;usingVPN=vpn;followedLink=false;dashboardPolls=0;
+        failed=false;usingVPN=vpn;followedLink=false;dashboardPolls=0;hiddenSync=hidden;
         allowQuick=true;schoolReady=false;autoTried=false;showManualOnLogin=false;lastCenter=null;loadLogin();
         resuming=remembered&&sessionCenter!=null&&sessionCenter.equals(SchoolPages.center(sessionCenter))&&
             sessionCenter.startsWith(vpn?SchoolPages.VPN:SchoolPages.DIRECT);
@@ -555,7 +728,11 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams margin=new LinearLayout.LayoutParams(MATCH,WRAP);margin.topMargin=px(12);
         failure.addView(button("查看学校 VPN 指南",false,v->showGuide()),margin);
         failure.setVisibility(View.GONE);overlay.addView(failure,new LinearLayout.LayoutParams(MATCH,0,1));
-        root.addView(overlay,new FrameLayout.LayoutParams(MATCH,MATCH));
+        if(hidden){
+            // Still measured and laid out at full size so page readers see the real DOM, but drawn behind the viewer.
+            root.addView(overlay,0,new FrameLayout.LayoutParams(MATCH,MATCH));
+            app.requestFocus();
+        }else root.addView(overlay,new FrameLayout.LayoutParams(MATCH,MATCH));
         resetBatch();
         Runnable load=()->{
             if(portal==target&&!disposed)target.loadUrl(resuming?sessionCenter:vpn?SchoolPages.VPN:SchoolPages.DIRECT);
@@ -579,7 +756,13 @@ public final class MainActivity extends Activity {
             return "可以这样处理：\n1. 在上方校方页面按提示完成登录、验证码或二次验证。\n2. 提交后不要关闭页面，成功后会自动继续读取。\n3. 卡住时关闭本页，回首页重新点「同步全部」。";
         return "可以这样处理：\n1. 点「重新打开校方入口」再试一次。\n2. 仍不行就点「换入口」，或回首页用「离线导入」。";
     }
+    private void abortHidden(String message){
+        if(!hiddenSync)return;
+        closePortal();
+        Toast.makeText(this,message,Toast.LENGTH_LONG).show();
+    }
     private void showFailure(String message){
+        if(hiddenSync){abortHidden("自动同步未完成，请手动点「同步全部」重试");return;}
         plan.discardTimetable();
         if(portal==null||failed)return;
         releaseLogin();stage.setVisibility(View.GONE);
@@ -604,6 +787,7 @@ public final class MainActivity extends Activity {
     }
     private void locateEntry(String url){
         if(!SchoolPages.dashboard(url)||followedLink||dashboardPolls>=36){
+            if(hiddenSync){abortHidden("自动同步未完成，请手动点「同步全部」重试");return;}
             stageLabel.setText("请点击页面中的「教务系统」，再完成登录");
             status.setText(NOTE_SYNC);
             advice.setText("操作步骤：\n1. 在上方校方页面里点击「教务系统」。\n2. 按页面提示输入学号和密码登录；出现验证码时按校方要求完成。\n3. 登录成功后会自动读取，请保持页面在前台。\n4. 找不到入口时，点「换入口」或回首页重新点「同步全部」。");
@@ -635,6 +819,7 @@ public final class MainActivity extends Activity {
                 }
             }catch(Exception ignored){}
             if(dashboardPolls>=4){
+                if(hiddenSync){abortHidden("自动同步未完成，请手动点「同步全部」重试");return;}
                 if(stageLabel!=null)stageLabel.setText("请点击页面中的「教务系统」，再完成登录");
                 status.setText(NOTE_SYNC);
                 advice.setText("操作步骤：\n1. 在上方校方页面里点击「教务系统」。\n2. 按页面提示输入学号和密码登录；出现验证码时按校方要求完成。\n3. 登录成功后会自动读取，请保持页面在前台。\n4. 仍找不到入口时，点「换入口」或回首页用「离线导入」。");
@@ -732,6 +917,7 @@ public final class MainActivity extends Activity {
         timer.postDelayed(()->{if(id==epoch&&portal!=null&&running)scan();},2200);
     }
     private void incomplete(){
+        if(hiddenSync){abortHidden("自动同步未完成，请手动点「同步全部」重试");return;}
         if(academicRoot==null){showFailure("没有识别到学生个人中心，请重新登录。");return;}
         timer.removeCallbacksAndMessages(null);epoch++;busy=false;running=false;
         StringJoiner missing=new StringJoiner("、");
@@ -761,10 +947,12 @@ public final class MainActivity extends Activity {
         }
     }
     private void finishRead(){
+        boolean wasHidden=hiddenSync;
         sensitive=true;rememberSession();
         String arg=JSONObject.quote(parts.toString()).replace("\u2028","\\u2028").replace("\u2029","\\u2029");
         closePortal();
         if(BASE.equals(app.getUrl()))app.evaluateJavascript("window.receiveSchool("+arg+","+(usingVPN?"true":"false")+")",null);
+        if(wasHidden)Toast.makeText(this,"自动同步完成",Toast.LENGTH_SHORT).show();
     }
     private void closePortal(){
         plan.discardTimetable();
@@ -776,6 +964,7 @@ public final class MainActivity extends Activity {
         root.removeView(overlay);stage.removeView(old);stage=null;stageLabel=null;
         tutorial=null;tutorialBar=null;tutorialTitle=null;tutorialBody=null;tutorialPrev=null;tutorialNext=null;tutorialStep=0;
         old.stopLoading();old.clearHistory();old.clearFormData();old.clearCache(true);old.destroy();overlay=null;
+        hiddenSync=false;
         if(!remembered){
             forgetSession();clearBrowser(null);
         }else{
@@ -810,7 +999,7 @@ public final class MainActivity extends Activity {
         clearBrowser(()->Toast.makeText(this,"已清除本机记录和应用内登录状态",Toast.LENGTH_SHORT).show());
     }
     @Override public void onBackPressed(){
-        if(portal!=null){
+        if(portal!=null&&!hiddenSync){
             if(!failed&&tutorial!=null&&tutorial.getParent()!=null&&tutorial.getVisibility()==View.VISIBLE){hideTutorial();return;}
             if(failed){closePortal();return;}
             closePortal();

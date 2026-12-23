@@ -1,6 +1,8 @@
 (()=>{
 'use strict';
 const K=createKebanCore(), native=document.querySelector('meta[name=client]').content==='android';
+// 与 AndroidManifest.xml 的 versionName 保持一致（测试会校验）。
+const APP_VERSION='1.10.1';
 const $=s=>document.querySelector(s);
 const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={
@@ -69,7 +71,7 @@ const dt=x=>x?new Date(x).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',month
 const storageKey='keban.v2';
 const hasData=data=>!!data&&data.demo!==true&&K.kinds.every(k=>Array.isArray(data[k]))&&K.kinds.some(k=>data[k].length);
 function newData(){return {grades:[],plans:[],courses:[],colorMode:'nature',unplaced:[],combine:false,start:'',term:'',periods:[],campus:{},metrics:{},webVPN:true,autoSync:true,extra:null,history:{},source:{}};}
-let screenshot=false;
+let screenshot=false,updateInfo=null,updateChecking=false;
 let previous=null,temporary=!native,locked=false,storageError='',oldWeb=false;
 const legacyKeys=[storageKey,storageKey+'.prev',storageKey+'.auto'];
 function vault(operation,value=null){
@@ -339,7 +341,7 @@ function overview(s){
 function home(){
  const s=K.stats(db);
  const stamp=key=>db.history[key]?dt(db.history[key]):'待更新';
- return `${hero()}<div class="dashboard">${agenda(chosen,toneMap(s))}${overview(s)}</div>${campusDeck()}
+ return `${hero()}${updateBanner()}<div class="dashboard">${agenda(chosen,toneMap(s))}${overview(s)}</div>${campusDeck()}
  <div class="foot"><span>课表 ${stamp('courses')}</span><span>学分 ${stamp('plans')}</span>${act('settings','管理数据','link')}</div>`;
 }
 const byTime=(a,b)=>a.day-b.day||a.first-b.first||a.last-b.last||a.name.localeCompare(b.name,'zh-CN');
@@ -461,6 +463,35 @@ function gradesSection(){
 }
 const directNotice='密码仅提交至校方 HTTPS 登录页。默认勾选「自动登录」，账号和密码会加密保存在本机，退出登录即删除。可在登录时取消勾选。';
 const guideUrl='https://xxb.gdufe.edu.cn/2023/0918/c11504a195544/page.htm';
+function updateBanner(){
+ if(!updateInfo)return '';
+ return `<section class="card updateBanner" role="status"><i class="updateIcon">${icon('cloud',20)}</i><div class="grow"><b>发现新版本 ${e(updateInfo.version)}</b><small>下载安装即可升级，本机记录会保留</small></div>${act('update','去更新','primary small')}</section>`;
+}
+function updateSheet(){
+ if(!updateInfo)return;
+ sheet('发现新版本',`<p>当前版本 ${e(APP_VERSION)}，最新版本 ${e(updateInfo.version)}。</p>${updateInfo.notes?`<div class="updateNotes">${e(updateInfo.notes)}</div>`:''}<p class="hint">点按「前往下载」会打开系统浏览器下载安装包。新版与当前版本签名一致，直接覆盖安装即可，本机记录会保留。</p>${act('update','前往下载','primary wide')}${act('close','稍后再说','link wide')}`);
+}
+function checkUpdate(manual=false){
+ if(!native)return;
+ if(!manual&&typeof navigator!=='undefined'&&navigator.onLine===false)return;
+ if(manual){updateChecking=true;toast('正在检查更新…');cmd('check-update');}
+ else cmd('update-auto');
+}
+function applyUpdate(info){
+ if(!native)return;
+ updateChecking=false;
+ if(!info||typeof info!=='object')return;
+ if(info.error){if(info.manual)toast('检查更新失败，请检查网络后重试');return;}
+ const version=typeof info.version==='string'&&info.version?info.version:'';
+ const fresh=!!version&&(!updateInfo||updateInfo.version!==version);
+ if(version)updateInfo={version,notes:typeof info.notes==='string'?info.notes:'',url:typeof info.url==='string'?info.url:''};
+ if(info.manual){
+  if(updateInfo)updateSheet();else toast('已是最新版本 '+APP_VERSION);
+ }else if(version){
+  if(fresh)toast('发现新版本 '+version+'，首页可下载');
+  if(page==='home'||!hasData(db))render(false);
+ }
+}
 
 function welcome(){
  return `<section class="welcome" aria-label="广财学伴">
@@ -470,6 +501,7 @@ function welcome(){
     <img class="appIcon" src="icon.svg" alt="" width="74" height="74">
     <h1>广财学伴</h1>
     <p class="welcomeLead">${native?'登录后自动同步课表与学业进度':'导入自己的课表、学分和学业成绩'}</p>
+    ${updateBanner()}
     ${locked?'':storageError?`<div class="warning">${e(storageError)}</div>${act('retry','重新尝试','primary wide enter')}${act('clear','清除本机数据','danger wide')}`:native?`<div class="networkIntro"><div>${icon('lock',21)}<b>${temporary?'临时使用':storageNote()}</b></div>
     <p>${temporary?storageNote():directNotice}</p></div>
     ${act('web','登录并同步全部','primary wide enter')}
@@ -544,6 +576,7 @@ function settings(){
  sheet('设置',`<div class="settings">
  ${simpleRow('sync',native?'同步全部':'导入数据',native?'自动查询五项记录 · '+(db.webVPN?'学校 WebVPN':'校园网 HTTPS'):'粘贴教务表格')}
  ${native?simpleRow('autoSync','打开应用自动同步',db.autoSync?'已开启 · 打开应用或切回前台时自动登录并同步':'已关闭 · 打开应用不联网，需手点同步',db.autoSync?'开':'关'):''}
+ ${native?simpleRow('checkupdate','检查更新','当前版本 '+APP_VERSION+' · 联网时自动检查',updateInfo?('发现 '+updateInfo.version):(updateChecking?'正在检查…':'')):''}
  ${native?simpleRow(db.webVPN?'secure':'web','切换入口并同步',db.webVPN?'使用校园网或 VPN 客户端直连':'使用学校 WebVPN')+simpleRow('offline','离线导入','粘贴表格或逐条补录'):''}
  ${simpleRow('term','学期和教学周',db.start?(db.term||'本学期')+' · 第一周周一 '+db.start:'尚未设置')}
  ${simpleRow('times',timeLabel())}
@@ -712,6 +745,8 @@ case 'weeks':sheet('选择教学周','<div class="weeks">'+Array.from({length:te
  case 'resetFilter':go('progress');break;
  case 'tab':tab=key;render(false);break;
  case 'sync':if(native)launchSync(db.webVPN);else offline();break;
+ case 'checkupdate':checkUpdate(true);break;
+ case 'update':dialog.close();cmd('update');toast('已打开下载页，下载后点按安装即可升级');break;
  case 'autoSync':write({...db,autoSync:!db.autoSync},db.autoSync?'已关闭打开应用自动同步':'已开启，下次打开应用会自动登录并同步');break;
  case 'scrollGrades':{const gs=$('#gradesSection');if(gs&&gs.scrollIntoView)gs.scrollIntoView({behavior:'smooth',block:'start'});break;}
  case 'settings':settings();break;
@@ -731,7 +766,7 @@ case 'weeks':sheet('选择教学周','<div class="weeks">'+Array.from({length:te
   const v=campusTimes[key];if(!v)break;
   if(write({...db,periods:v.periods.slice()},'已切换为'+v.name))action('times');break;
  }
- case 'privacy':sheet('数据与隐私',`<p>广财学伴是非官方工具。${storageNote()}。没有自建账号、统计服务或学业上传接口。</p>${native?'<p>快捷登录时，学伴在本机接收账号和密码，仅交给核对过的学校 WebVPN 密码表单。勾选「自动登录」后，账号和密码用 Android 密钥库加密保存在应用私有目录（不进入系统备份，不写入学业记录或导出），只用于下次同步自动登录；未勾选时只保存学号。退出登录或清除本机数据时全部删除，密码框始终遮挡显示。也可直接使用校方原页。验证码由本人完成。</p><p>本机记录加密保存在应用私有目录，打开应用无需再输入密码或指纹；请为手机设置锁屏并妥善保管。开启「打开应用自动同步」且本机已保存自动登录信息时，打开应用或切回前台会自动联网登录并同步学业信息；可在设置中关闭，关闭后打开应用不联网。校方登录状态会保留在本机，失效后需要重新认证。换人前请退出并清除本机数据。截图会包含当前显示的内容，建议先打开「截图脱敏」。</p>':'<p>网页不读取学校登录状态。旧版浏览器记录请在首页单独清除。</p>'}<p class="hint">剪贴板可能同步到其他设备，请避开敏感内容。调课、成绩与毕业结论以学校为准。</p>`);break;
+ case 'privacy':sheet('数据与隐私',`<p>广财学伴是非官方工具。${storageNote()}。没有自建账号、统计服务或学业上传接口。</p>${native?'<p>快捷登录时，学伴在本机接收账号和密码，仅交给核对过的学校 WebVPN 密码表单。勾选「自动登录」后，账号和密码用 Android 密钥库加密保存在应用私有目录（不进入系统备份，不写入学业记录或导出），只用于下次同步自动登录；未勾选时只保存学号。退出登录或清除本机数据时全部删除，密码框始终遮挡显示。也可直接使用校方原页。验证码由本人完成。</p><p>本机记录加密保存在应用私有目录，打开应用无需再输入密码或指纹；请为手机设置锁屏并妥善保管。开启「打开应用自动同步」且本机已保存自动登录信息时，打开应用或切回前台会自动联网登录并同步学业信息；可在设置中关闭，关闭后打开应用不联网。校方登录状态会保留在本机，失效后需要重新认证。换人前请退出并清除本机数据。截图会包含当前显示的内容，建议先打开「截图脱敏」。</p>':'<p>网页不读取学校登录状态。旧版浏览器记录请在首页单独清除。</p>'}<p class="hint">联网时会向 GitHub 请求公开版本信息以检查更新，不发送账号、学号、密码或学业数据。</p><p class="hint">剪贴板可能同步到其他设备，请避开敏感内容。调课、成绩与毕业结论以学校为准。</p>`);break;
  case 'legacy':if(!native&&oldWeb)sheet('处理旧版记录','<p>检测到旧版浏览器存储。若是本人保存的数据，可临时打开并清除原来的明文及备份。关闭后无法恢复。也可只清除旧版记录。</p>'+act('legacyOpen','临时打开并清除旧版存储','primary wide')+act('clear','只清除旧版记录','danger wide'));break;
  case 'legacyOpen':if(!native&&oldWeb){
   try{
@@ -804,6 +839,7 @@ document.addEventListener('touchstart',ev=>{touch=ev.target.closest?.('.weekgrid
 document.addEventListener('touchend',ev=>{if(touch){const t=ev.changedTouches[0],dx=t.clientX-touch.clientX;if(Math.abs(dx)>65&&Math.abs(dx)>Math.abs(t.clientY-touch.clientY)*2)action(dx<0?'next':'prev');touch=null;}},{passive:true});
 window.portalHelp=()=>networkHelp();
 window.localBack=()=>{if(dialog.open){dialog.close();return true;}if(page!=='home'){go('home');return true;}return false;};
+window.__kebanUpdate=applyUpdate;
 let lastToday=K.today(),lastAuto=0;
 function autoSync(){
  if(!native||locked||storageError||temporary||!hasData(db)||!db.autoSync)return;
@@ -813,6 +849,7 @@ function autoSync(){
 }
 // 切回前台由原生 onResume 兜底触发，不单独依赖 WebView 的 visibilitychange。
 window.__kebanResume=()=>autoSync();
+window.addEventListener?.('online',()=>checkUpdate(false));
 function refresh(){
  if(!hasData(db)||dialog.open||document.hidden)return;
  const today=K.today(),changed=today!==lastToday;

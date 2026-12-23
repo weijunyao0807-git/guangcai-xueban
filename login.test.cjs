@@ -78,8 +78,11 @@ test('快捷登录代码不向页面广播输入、不把密码拼进脚本，�
  assert.match(native,/void startAuto\(\)/);assert.match(activity,/login\.startAuto\(\)/);
  assert.match(activity,/setRecentsScreenshotEnabled\(false\)/);
  assert.match(activity,/"auto-web"\.equals\(cmd\)/);assert.match(activity,/private void autoSync\(boolean vpn\)/);
- assert.match(activity,/if\(savedSecret==null\|\|savedSecret\.isEmpty\(\)\)return;/);assert.match(activity,/if\(!loginLoaded\)\{pendingAuto=true/);
+ assert.match(activity,/boolean hasSecret=savedSecret!=null&&!savedSecret\.isEmpty\(\);/);assert.match(activity,/if\(!hasSecret&&!remembered\)return;/);assert.match(activity,/if\(!loginLoaded\)\{pendingAuto=true/);
  assert.match(activity,/protected void onResume\(\)/);assert.match(activity,/__kebanResume/);
  const viewer=fs.readFileSync(path.join(__dirname,'viewer/dist/app.js'),'utf8');
  assert.match(viewer,/window\.__kebanResume=\(\)=>autoSync\(\)/);assert.match(viewer,/Date\.now\(\)-lastAuto<600000/);
+ assert.match(activity,/private void autoSync\(boolean vpn\)/);assert.match(activity,/openPortal\(vpn,true\)/);
+ assert.match(activity,/notify|UPDATE_API/);
+ assert.doesNotMatch(viewer,/fetch\(|XMLHttpRequest/);
 });
