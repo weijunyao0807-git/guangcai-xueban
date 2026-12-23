@@ -38,6 +38,8 @@ public final class MainActivity extends Activity {
     static final String UPDATE_DOWNLOAD="https://github.com/"+UPDATE_REPO+"/releases/download/";
     static final long UPDATE_INTERVAL=10*60*1000L;
     static final long UPDATE_RETRY=5*60*1000L;
+    static final long UPDATE_MAX_SIZE=30L*1024*1024;
+    static final String UPDATE_FILE="update.apk";
     static final int MATCH=-1, WRAP=-2, BLUE=0xff0675ef, INK=0xff1a2942, MUTED=0xff55657c;
     final Handler timer=new Handler(Looper.getMainLooper());
     SyncQueue plan=new SyncQueue();
@@ -79,6 +81,9 @@ public final class MainActivity extends Activity {
     boolean resuming,hiddenSync;
     volatile boolean updateBusy,updateManualAfter,viewerReady;
     volatile String updateUrl,pendingUpdate;
+    volatile boolean updateDownloading;
+    volatile int updateProgress;
+    boolean awaitingInstall;
     private static final String SESSION="session-v15";
     int px(int dp){return Math.round(getResources().getDisplayMetrics().density*dp);}
     @Override public void onCreate(Bundle saved){
@@ -234,6 +239,14 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();
+        // Returning from the "install unknown apps" setting continues installing the already verified package.
+        if(!disposed&&awaitingInstall){
+            awaitingInstall=false;
+            java.io.File file=updateFile();
+            boolean allowed=Build.VERSION.SDK_INT<26||getPackageManager().canRequestPackageInstalls();
+            if(allowed&&file.isFile()&&file.length()>200000&&sameSigner(file.getAbsolutePath()))installUpdate(file);
+            else if(!allowed&&!updateDownloading)pushDownload("permission",100,"");
+        }
         // WebView may not dispatch visibilitychange when returning to the app; let the viewer run its throttled auto sync check.
         if(!disposed&&app!=null)app.evaluateJavascript("window.__kebanResume&&window.__kebanResume()",null);
         // Public GitHub release lookup; opened app, returned to foreground or network restored. Never waits for school login.
@@ -391,22 +404,124 @@ public final class MainActivity extends Activity {
         String payload=pendingUpdate;
         if(payload!=null&&viewerReady)pushUpdate(payload);
     }
-    private void openUpdate(){
-        String url=updateUrl;
-        if(!updateUrlAllowed(url))url=UPDATE_PAGE;
+    private java.io.File updateFile(){return new java.io.File(getCacheDir(),UPDATE_FILE);}
+    private void pushDownload(String state,int progress,String message){
+        if(disposed||app==null||!viewerReady)return;
         try{
-            Intent i=new Intent(Intent.ACTION_VIEW,Uri.parse(url));
-            i.addCategory(Intent.CATEGORY_BROWSABLE);
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            startActivity(i);
-        }catch(ActivityNotFoundException|SecurityException e){
-            try{
-                ClipboardManager clip=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
-                clip.setPrimaryClip(ClipData.newPlainText("广财学伴更新",url));
-                Toast.makeText(this,"未找到浏览器，下载链接已复制",Toast.LENGTH_LONG).show();
-            }catch(Exception ignored){
-                Toast.makeText(this,"未找到浏览器，请手动打开 GitHub Releases 下载",Toast.LENGTH_LONG).show();
+            JSONObject info=new JSONObject();
+            info.put("state",state);info.put("progress",progress);info.put("message",message==null?"":limited(message,200));
+            String safe=info.toString().replace("\u2028","\\u2028").replace("\u2029","\\u2029");
+            app.evaluateJavascript("window.__kebanDownload&&window.__kebanDownload("+safe+")",null);
+        }catch(Exception ignored){}
+    }
+    private static byte[] signerDigest(android.content.pm.Signature[] signatures)throws Exception{
+        java.security.MessageDigest md=java.security.MessageDigest.getInstance("SHA-256");
+        byte[] digest=null;
+        for(android.content.pm.Signature signature:signatures){
+            md.reset();byte[] next=md.digest(signature.toByteArray());
+            if(digest==null)digest=next;
+            else if(!java.util.Arrays.equals(digest,next))return null;
+        }
+        return digest;
+    }
+    // Only an APK signed by the same key as this installed app may be offered to the system installer.
+    private boolean sameSigner(String path){
+        try{
+            android.content.pm.PackageManager pm=getPackageManager();
+            int flags=android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES;
+            android.content.pm.PackageInfo archived=pm.getPackageArchiveInfo(path,flags);
+            android.content.pm.PackageInfo current=pm.getPackageInfo(getPackageName(),flags);
+            if(archived==null||!getPackageName().equals(archived.packageName)||archived.signingInfo==null||current.signingInfo==null)return false;
+            byte[] a=signerDigest(archived.signingInfo.getApkContentsSigners()),b=signerDigest(current.signingInfo.getApkContentsSigners());
+            return a!=null&&b!=null&&java.util.Arrays.equals(a,b);
+        }catch(Exception e){return false;}
+    }
+    // Download inside the app (no browser jump), then open the system installer for the verified APK.
+    private void openUpdate(){
+        if(disposed||updateDownloading)return;
+        String url=updateUrl;
+        if(!updateUrlAllowed(url)){pushDownload("error",0,"请先在设置中点「检查更新」重试");return;}
+        java.io.File ready=updateFile();
+        String saved=getSharedPreferences("school",MODE_PRIVATE).getString("downloadUrl","");
+        if(ready.isFile()&&ready.length()>200000&&url.equals(saved)&&sameSigner(ready.getAbsolutePath())){installUpdate(ready);return;}
+        updateDownloading=true;updateProgress=0;
+        pushDownload("downloading",0,"");
+        new Thread(()->downloadUpdate(url)).start();
+    }
+    private void downloadUpdate(String url){
+        java.io.File part=new java.io.File(getCacheDir(),UPDATE_FILE+".part"),file=updateFile();
+        HttpURLConnection c=null;
+        try{
+            c=(HttpURLConnection)new java.net.URL(url).openConnection();
+            c.setConnectTimeout(10000);c.setReadTimeout(15000);c.setUseCaches(false);
+            c.setRequestProperty("User-Agent","guangcai-xueban");
+            c.setRequestProperty("Accept","application/vnd.android.package-archive, application/octet-stream");
+            if(c.getResponseCode()!=200)throw new IOException("http");
+            long length=c.getContentLengthLong(),total=0;
+            if(length>UPDATE_MAX_SIZE)throw new IOException("size");
+            int last=-1;
+            try(InputStream in=c.getInputStream();FileOutputStream out=new FileOutputStream(part)){
+                byte[] buf=new byte[16384];int n;
+                while((n=in.read(buf))>0){
+                    total+=n;
+                    if(total>UPDATE_MAX_SIZE)throw new IOException("size");
+                    out.write(buf,0,n);
+                    if(length>0){
+                        int percent=(int)Math.min(100,total*100/length);
+                        if(percent>=last+5||(percent==100&&last<100)){
+                            last=percent;final int shown=percent;
+                            runOnUiThread(()->{if(disposed)return;updateProgress=shown;pushDownload("downloading",shown,"");});
+                        }
+                    }
+                }
             }
+            if(total<200000||(length>0&&total!=length))throw new IOException("size");
+            if(file.exists()&&!file.delete())throw new IOException("file");
+            if(!part.renameTo(file))throw new IOException("file");
+            final String path=file.getAbsolutePath();
+            if(!sameSigner(path))throw new IOException("sign");
+            runOnUiThread(()->{
+                if(disposed)return;
+                updateDownloading=false;updateProgress=100;
+                getSharedPreferences("school",MODE_PRIVATE).edit().putString("downloadUrl",url).apply();
+                installUpdate(file);
+            });
+        }catch(Exception e){
+            part.delete();
+            final String reason=e.getMessage();
+            final String message="sign".equals(reason)?"安装包校验未通过，已取消安装":("size".equals(reason)?"安装包大小异常，请重试":("http".equals(reason)?"下载地址暂时不可用，请稍后重试":("file".equals(reason)?"保存安装包失败，请检查存储空间":"下载失败，请检查网络或存储空间后重试")));
+            runOnUiThread(()->{
+                if(disposed)return;
+                updateDownloading=false;
+                pushDownload("error",0,message);
+            });
+        }finally{
+            if(c!=null)try{c.disconnect();}catch(Exception ignored){}
+        }
+    }
+    private void installUpdate(java.io.File file){
+        if(disposed||file==null)return;
+        if(Build.VERSION.SDK_INT>=26&&!getPackageManager().canRequestPackageInstalls()){
+            awaitingInstall=true;
+            pushDownload("permission",100,"");
+            try{
+                startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));
+            }catch(Exception e){
+                awaitingInstall=false;
+            }
+            return;
+        }
+        awaitingInstall=false;
+        try{
+            Uri apk=UpdateProvider.uri(this);
+            Intent i=new Intent(Intent.ACTION_VIEW,apk);
+            i.setDataAndType(apk,"application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_ACTIVITY_NEW_TASK);
+            i.setClipData(ClipData.newRawUri("广财学伴更新",apk));
+            startActivity(i);
+            pushDownload("ready",100,"");
+        }catch(Exception e){
+            pushDownload("error",0,"无法打开系统安装界面，请稍后重试");
         }
     }
     private void showTutorial(){

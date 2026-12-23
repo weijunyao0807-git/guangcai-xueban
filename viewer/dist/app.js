@@ -2,7 +2,7 @@
 'use strict';
 const K=createKebanCore(), native=document.querySelector('meta[name=client]').content==='android';
 // 与 AndroidManifest.xml 的 versionName 保持一致（测试会校验）。
-const APP_VERSION='1.10.4';
+const APP_VERSION='1.10.5';
 const $=s=>document.querySelector(s);
 const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={
@@ -71,7 +71,7 @@ const dt=x=>x?new Date(x).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',month
 const storageKey='keban.v2';
 const hasData=data=>!!data&&data.demo!==true&&K.kinds.every(k=>Array.isArray(data[k]))&&K.kinds.some(k=>data[k].length);
 function newData(){return {grades:[],plans:[],courses:[],colorMode:'nature',unplaced:[],combine:false,start:'',term:'',periods:[],campus:{},metrics:{},webVPN:true,autoSync:true,extra:null,history:{},source:{}};}
-let screenshot=false,updateInfo=null,updateChecking=false;
+let screenshot=false,updateInfo=null,updateChecking=false,updateDownload=null;
 let previous=null,temporary=!native,locked=false,storageError='',oldWeb=false;
 const legacyKeys=[storageKey,storageKey+'.prev',storageKey+'.auto'];
 function vault(operation,value=null){
@@ -466,13 +466,42 @@ function gradesSection(){
 }
 const directNotice='密码仅提交至校方 HTTPS 登录页。默认勾选「自动登录」，账号和密码会加密保存在本机，退出登录即删除。可在登录时取消勾选。';
 const guideUrl='https://xxb.gdufe.edu.cn/2023/0918/c11504a195544/page.htm';
+function updateShort(){
+ const d=updateDownload;
+ if(d&&d.state==='downloading')return d.progress>0?'正在应用内下载 '+d.progress+'%…':'正在应用内下载安装包…';
+ if(d&&d.state==='permission')return '请在系统设置中允许「广财学伴」安装未知应用';
+ if(d&&d.state==='ready')return '安装包已下载并通过校验，点按即可安装';
+ if(d&&d.state==='error')return d.message;
+ return '应用内下载安装，不跳转浏览器，本机记录会保留';
+}
+function updateButton(){
+ const d=updateDownload;
+ if(d&&d.state==='downloading')return d.progress>0?'下载中 '+d.progress+'%':'下载中…';
+ if(d&&d.state==='permission')return '继续安装';
+ if(d&&d.state==='ready')return '安装更新';
+ if(d&&d.state==='error')return '重试';
+ return '去更新';
+}
+function updateSheetHint(){
+ const d=updateDownload;
+ if(!d)return '点按「去更新」会在应用内下载安装包并自动打开系统安装界面，不跳转浏览器；新版与当前版本签名一致，覆盖安装即可，本机记录会保留。';
+ if(d.state==='downloading')return d.progress>0?('正在应用内下载安装包 '+d.progress+'%，完成后会自动打开系统安装界面。'):'正在应用内下载安装包，完成后会自动打开系统安装界面。';
+ if(d.state==='permission')return '请在系统设置中允许「广财学伴」安装未知应用，返回后会自动继续安装。';
+ if(d.state==='ready')return '安装包已下载并通过签名校验，点按「安装更新」打开系统安装界面；覆盖安装即可，本机记录会保留。';
+ return (d.message||'下载失败，请检查网络后重试')+'。';
+}
+function refreshUpdateUI(){
+ const b=document.querySelector('.updateBanner');
+ if(b){const note=b.querySelector('.updateNote'),btn=b.querySelector('[data-a="update"]');if(note)note.textContent=updateShort();if(btn)btn.textContent=updateButton();}
+ const h=$('#updateHint');if(h)h.textContent=updateSheetHint();
+}
 function updateBanner(){
  if(!updateInfo)return '';
- return `<section class="card updateBanner" role="status"><i class="updateIcon">${icon('cloud',20)}</i><div class="grow"><b>发现新版本 ${e(updateInfo.version)}</b><small>下载安装即可升级，本机记录会保留</small></div>${act('update','去更新','primary small')}</section>`;
+ return `<section class="card updateBanner" role="status"><i class="updateIcon">${icon('cloud',20)}</i><div class="grow"><b>发现新版本 ${e(updateInfo.version)}</b><small class="updateNote">${e(updateShort())}</small></div>${act('update',e(updateButton()),'primary small')}</section>`;
 }
 function updateSheet(){
  if(!updateInfo)return;
- sheet('发现新版本',`<p>当前版本 ${e(APP_VERSION)}，最新版本 ${e(updateInfo.version)}。</p>${updateInfo.notes?`<div class="updateNotes">${e(updateInfo.notes)}</div>`:''}<p class="hint">点按「前往下载」会打开系统浏览器下载安装包。新版与当前版本签名一致，直接覆盖安装即可，本机记录会保留。</p>${act('update','前往下载','primary wide')}${act('close','稍后再说','link wide')}`);
+ sheet('发现新版本',`<p>当前版本 ${e(APP_VERSION)}，最新版本 ${e(updateInfo.version)}。</p>${updateInfo.notes?`<div class="updateNotes">${e(updateInfo.notes)}</div>`:''}<p class="hint" id="updateHint">${e(updateSheetHint())}</p>${act('update',e(updateButton()),'primary wide')}${act('close','稍后再说','link wide')}`);
 }
 function checkUpdate(manual=false){
  if(!native)return;
@@ -491,12 +520,13 @@ function applyUpdate(info){
  const version=typeof info.version==='string'&&info.version?info.version:'';
  if(!version){
   // A successful lookup without a newer tag means the cached banner (if any) is stale.
-  const had=!!updateInfo;updateInfo=null;
+  const had=!!updateInfo;updateInfo=null;updateDownload=null;
   if(info.manual)toast('已是最新版本 '+APP_VERSION);
   else if(had&&(page==='home'||!hasData(db)))render(false);
   return;
  }
  const fresh=!updateInfo||updateInfo.version!==version;
+ if(fresh)updateDownload=null;
  updateInfo={version,notes:typeof info.notes==='string'?info.notes:'',url:typeof info.url==='string'?info.url:''};
  if(info.manual)updateSheet();
  else if(fresh){
@@ -504,6 +534,28 @@ function applyUpdate(info){
   if(page==='home'||!hasData(db))render(false);
  }
 }
+function applyDownload(info){
+ if(!native||!info||typeof info!=='object')return;
+ const state=typeof info.state==='string'?info.state:'';
+ const prev=updateDownload?updateDownload.state:'';
+ if(state==='downloading'){
+  const progress=Math.max(0,Math.min(100,parseInt(info.progress,10)||0));
+  updateDownload={state,progress};
+  if(prev!=='downloading')toast('正在应用内下载安装包…');
+ }else if(state==='permission'){
+  updateDownload={state,progress:100};
+  if(prev!=='permission')toast('请在系统设置中允许「广财学伴」安装未知应用，返回后自动继续');
+ }else if(state==='ready'){
+  updateDownload={state,progress:100};
+  if(prev!=='permission'&&prev!=='ready')toast('下载完成，正在打开系统安装界面…');
+ }else if(state==='error'){
+  const message=typeof info.message==='string'&&info.message?info.message:'下载失败，请检查网络后重试';
+  updateDownload={state,progress:0,message};
+  toast(message);
+ }else return;
+ refreshUpdateUI();
+}
+window.__kebanDownload=applyDownload;
 
 function welcome(){
  return `<section class="welcome" aria-label="广财学伴">
@@ -772,7 +824,7 @@ case 'weeks':sheet('选择教学周','<div class="weeks">'+Array.from({length:te
  case 'tab':tab=key;render(false);break;
  case 'sync':if(native)launchSync(db.webVPN);else offline();break;
  case 'checkupdate':checkUpdate(true);break;
- case 'update':dialog.close();cmd('update');toast('已打开下载页，下载后点按安装即可升级');break;
+ case 'update':if(updateDownload&&updateDownload.state==='downloading')break;dialog.close();cmd('update');break;
  case 'autoSync':write({...db,autoSync:!db.autoSync},db.autoSync?'已关闭打开应用自动同步':'已开启，下次打开应用会自动登录并同步');break;
  case 'scrollGrades':{const gs=$('#gradesSection');if(gs&&gs.scrollIntoView)gs.scrollIntoView({behavior:'smooth',block:'start'});break;}
  case 'settings':settings();break;

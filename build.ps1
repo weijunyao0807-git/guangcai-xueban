@@ -27,7 +27,7 @@ try {
   Copy-Item -LiteralPath "$PSScriptRoot/AndroidManifest.xml",$Platform -Destination '.'
   & $aapt compile --dir res -o compiled.zip
   & $aapt link -I android.jar --manifest AndroidManifest.xml -A assets -o plain.apk compiled.zip
-  & "$jdk/bin/javac.exe" -encoding UTF-8 -source 8 -target 8 -bootclasspath "$Tools\core-lambda-stubs.jar;$Platform" -d obj "$PSScriptRoot/src/MainActivity.java" "$PSScriptRoot/src/LoginPanel.java" "$PSScriptRoot/src/Vault.java" "$PSScriptRoot/src/RecordCipher.java" "$PSScriptRoot/src/SchoolPages.java" "$PSScriptRoot/src/SyncQueue.java"
+  & "$jdk/bin/javac.exe" -encoding UTF-8 -source 8 -target 8 -bootclasspath "$Tools\core-lambda-stubs.jar;$Platform" -d obj "$PSScriptRoot/src/MainActivity.java" "$PSScriptRoot/src/LoginPanel.java" "$PSScriptRoot/src/Vault.java" "$PSScriptRoot/src/RecordCipher.java" "$PSScriptRoot/src/SchoolPages.java" "$PSScriptRoot/src/SyncQueue.java" "$PSScriptRoot/src/UpdateProvider.java"
   & "$jdk/bin/jar.exe" cf java.jar -C obj .
   & $java -cp "$Tools/lib/d8.jar" com.android.tools.r8.D8 --min-api 28 --lib $Platform --output dex java.jar
   & "$jdk/bin/jar.exe" uf plain.apk -C dex classes.dex
