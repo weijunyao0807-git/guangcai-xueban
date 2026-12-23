@@ -36,8 +36,8 @@ public final class MainActivity extends Activity {
     static final String UPDATE_PAGE="https://github.com/"+UPDATE_REPO+"/releases/latest";
     static final String UPDATE_API="https://api.github.com/repos/"+UPDATE_REPO+"/releases/latest";
     static final String UPDATE_DOWNLOAD="https://github.com/"+UPDATE_REPO+"/releases/download/";
-    static final long UPDATE_INTERVAL=6*60*60*1000L;
-    static final long UPDATE_RETRY=10*60*1000L;
+    static final long UPDATE_INTERVAL=10*60*1000L;
+    static final long UPDATE_RETRY=5*60*1000L;
     static final int MATCH=-1, WRAP=-2, BLUE=0xff0675ef, INK=0xff1a2942, MUTED=0xff55657c;
     final Handler timer=new Handler(Looper.getMainLooper());
     SyncQueue plan=new SyncQueue();
@@ -290,24 +290,32 @@ public final class MainActivity extends Activity {
         android.content.SharedPreferences prefs=getSharedPreferences("school",MODE_PRIVATE);
         if(!manual){
             long now=System.currentTimeMillis();
-            boolean cached=now-prefs.getLong("updateAt",0)<UPDATE_INTERVAL;
-            // After a failed lookup wait before retrying; keep showing any confirmed newer release meanwhile.
-            if(cached||now-prefs.getLong("updateTry",0)<UPDATE_RETRY){
-                // Re-show the last confirmed newer release without another network request.
-                String v=prefs.getString("updateVersion",""),u=prefs.getString("updateUrl",""),n=prefs.getString("updateNotes","");
-                if(compareVersion(v,current)>0&&app!=null){
-                    if(updateUrlAllowed(u))updateUrl=u;else updateUrl=null;
-                    try{
-                        JSONObject info=new JSONObject();
-                        info.put("ok",true);info.put("version",v);info.put("notes",n);info.put("url",u);info.put("manual",false);
-                        pushUpdate(info.toString());
-                    }catch(Exception ignored){}
-                }else updateUrl=null;
-                return;
+            boolean sameVersion=current.equals(prefs.getString("updateFor",""));
+            // A freshly installed or upgraded build checks once right away instead of waiting for the timer.
+            if(sameVersion){
+                boolean cached=now-prefs.getLong("updateAt",0)<UPDATE_INTERVAL;
+                // After a failed lookup wait before retrying; keep showing any confirmed newer release meanwhile.
+                if(cached||now-prefs.getLong("updateTry",0)<UPDATE_RETRY){
+                    // Re-show the last confirmed newer release without another network request.
+                    String v=prefs.getString("updateVersion",""),u=prefs.getString("updateUrl",""),n=prefs.getString("updateNotes","");
+                    if(compareVersion(v,current)>0&&app!=null){
+                        if(updateUrlAllowed(u))updateUrl=u;else updateUrl=null;
+                        try{
+                            JSONObject info=new JSONObject();
+                            info.put("ok",true);info.put("version",v);info.put("notes",n);info.put("url",u);info.put("manual",false);
+                            pushUpdate(info.toString());
+                        }catch(Exception ignored){}
+                    }else updateUrl=null;
+                    return;
+                }
+            }else{
+                // Old cached result belongs to another installed build; drop it before the fresh lookup.
+                updateUrl=null;
+                prefs.edit().remove("updateVersion").remove("updateUrl").remove("updateNotes").apply();
             }
         }
         updateBusy=true;
-        prefs.edit().putLong("updateTry",System.currentTimeMillis()).apply();
+        prefs.edit().putLong("updateTry",System.currentTimeMillis()).putString("updateFor",current).apply();
         new Thread(()->{
             JSONObject result=new JSONObject();
             try{
@@ -344,18 +352,18 @@ public final class MainActivity extends Activity {
                                 result.put("version",tag);
                                 result.put("url",url);
                                 result.put("notes",notes);
-                                prefs.edit().putLong("updateAt",checkedAt)
+                                prefs.edit().putLong("updateAt",checkedAt).putString("updateFor",current)
                                     .putString("updateVersion",tag).putString("updateUrl",url).putString("updateNotes",notes).apply();
                             }else{
                                 // A newer tag exists but its APK asset is not uploaded yet.
                                 updateUrl=null;
-                                prefs.edit().putLong("updateAt",checkedAt)
+                                prefs.edit().putLong("updateAt",checkedAt).putString("updateFor",current)
                                     .remove("updateVersion").remove("updateUrl").remove("updateNotes").apply();
                                 result.put("error","asset");
                             }
                         }else{
                             updateUrl=null;
-                            prefs.edit().putLong("updateAt",checkedAt)
+                            prefs.edit().putLong("updateAt",checkedAt).putString("updateFor",current)
                                 .remove("updateVersion").remove("updateUrl").remove("updateNotes").apply();
                         }
                         if(!result.has("error"))result.put("ok",true);

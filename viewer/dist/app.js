@@ -2,7 +2,7 @@
 'use strict';
 const K=createKebanCore(), native=document.querySelector('meta[name=client]').content==='android';
 // 与 AndroidManifest.xml 的 versionName 保持一致（测试会校验）。
-const APP_VERSION='1.10.2';
+const APP_VERSION='1.10.3';
 const $=s=>document.querySelector(s);
 const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={
@@ -500,7 +500,7 @@ function applyUpdate(info){
  updateInfo={version,notes:typeof info.notes==='string'?info.notes:'',url:typeof info.url==='string'?info.url:''};
  if(info.manual)updateSheet();
  else if(fresh){
-  toast('发现新版本 '+version+'，首页可下载');
+  toast('发现新版本 '+version+'，点首页横幅即可下载');
   if(page==='home'||!hasData(db))render(false);
  }
 }
