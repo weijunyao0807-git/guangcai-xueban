@@ -326,7 +326,7 @@ test('应用版本与 AndroidManifest 一致，更新附件只允许本仓库 re
  const xml=fs.readFileSync(path.join(__dirname,'../../AndroidManifest.xml'),'utf8');
  const java=fs.readFileSync(path.join(__dirname,'../../src/MainActivity.java'),'utf8');
  const name=xml.match(/android:versionName="([^"]+)"/)[1];
- assert.equal(name,'1.10.7');assert.match(xml,/android:versionCode="35"/);
+ assert.equal(name,'1.10.8');assert.match(xml,/android:versionCode="36"/);
  assert.ok(js.includes("const APP_VERSION='"+name+"'"));
  assert.match(java,/UPDATE_REPO="weijunyao0807-git\/guangcai-xueban"/);
  assert.ok(java.includes('UPDATE_API="https://api.github.com/repos/"+UPDATE_REPO+"/releases/latest"'));
@@ -392,10 +392,10 @@ test('应用内下载更新不跳浏览器，横幅与更新弹层显示进度�
 });
 test('设置中可手动检查更新：失败提示、已是最新与更新说明弹层',()=>{
  const p=context({encrypted:JSON.stringify({courses:[],grades:[],plans:[{name:'总学分',need:90,done:20}],autoSync:false})});
- p.click('settings');assert.match(p.sheet(),/检查更新/);assert.match(p.sheet(),/当前版本 1\.10\.7/);
+ p.click('settings');assert.match(p.sheet(),/检查更新/);assert.match(p.sheet(),/当前版本 1\.10\.8/);
  p.click('checkupdate');assert.equal(p.ctx.location.href,'https://keban.invalid/cmd/check-update');assert.match(p.el('#flash').textContent,/正在检查更新/);
  p.ctx.window.__kebanUpdate({error:'network',manual:true});assert.match(p.el('#flash').textContent,/检查更新失败/);
- p.click('checkupdate');p.ctx.window.__kebanUpdate({ok:true,manual:true});assert.match(p.el('#flash').textContent,/已是最新版本 1\.10\.7/);
+ p.click('checkupdate');p.ctx.window.__kebanUpdate({ok:true,manual:true});assert.match(p.el('#flash').textContent,/已是最新版本 1\.10\.8/);
  p.click('checkupdate');p.ctx.window.__kebanUpdate({ok:true,manual:true,version:'v1.10.2',notes:'第一行\n第二行 <script>bad</script>'});
  assert.match(p.sheet(),/发现新版本/);assert.match(p.sheet(),/v1\.10\.2/);assert.match(p.sheet(),/第一行/);assert.doesNotMatch(p.sheet(),/<script>bad/);
  assert.match(p.sheet(),/data-a="update"/);assert.match(p.sheet(),/覆盖安装/);
@@ -429,7 +429,7 @@ test('检查更新无新版本时清除过期提示，新版本缺少附件时�
  assert.doesNotMatch(p.html(),/发现新版本/);
  p.ctx.window.__kebanUpdate({ok:true,manual:false,version:'v1.11.0'});
  p.click('settings');p.ctx.window.__kebanUpdate({ok:true,manual:true});
- assert.match(p.el('#flash').textContent,/已是最新版本 1\.10\.7/);assert.doesNotMatch(p.sheet(),/发现新版本/);
+ assert.match(p.el('#flash').textContent,/已是最新版本 1\.10\.8/);assert.doesNotMatch(p.sheet(),/发现新版本/);
  p.click('checkupdate');p.ctx.window.__kebanUpdate({error:'asset',manual:true});
  assert.match(p.el('#flash').textContent,/安装包尚未上传/);
 });
@@ -553,4 +553,16 @@ test('旧版佛山作息保存方式在升级后仍为佛山校区',()=>{
  const p=context({encrypted:JSON.stringify({periods,start:'2026-09-07',term:'2026-2027-1',courses:[{name:'甲',day:3,first:1,last:2,weeks:'1-18'}],plans:[],grades:[],autoSync:false})});
  p.click('table');assert.match(p.html(),/佛山校区/);assert.match(p.html(),/08:30/);
  p.click('course:0');assert.match(p.sheet(),/08:30 – 10:00/);
+});
+
+test('全新安装首次同步课表即显示带钟点的广州作息，不需要手动切换，重开也保留',()=>{
+ const p=context(),all=sampleSync();
+ assert.equal(p.state(),null);
+ p.ctx.window.receiveSchool(JSON.stringify(all),true,false);
+ p.click('table');p.click('week:2');
+ assert.match(p.html(),/08:00/);assert.match(p.html(),/08:55/);assert.match(p.html(),/广州校区/);
+ p.click('course:0');assert.match(p.sheet(),/08:00 – 09:40/);
+ assert.equal(p.state().campusArea,'gz');assert.equal(p.state().periods.length,0);
+ const reopened=context({encrypted:JSON.stringify(p.state())});
+ reopened.click('table');assert.match(reopened.html(),/广州校区/);assert.match(reopened.html(),/08:00/);
 });

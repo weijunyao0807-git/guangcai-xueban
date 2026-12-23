@@ -2,7 +2,7 @@
 'use strict';
 const K=createKebanCore(), native=document.querySelector('meta[name=client]').content==='android';
 // 与 AndroidManifest.xml 的 versionName 保持一致（测试会校验）。
-const APP_VERSION='1.10.7';
+const APP_VERSION='1.10.8';
 const $=s=>document.querySelector(s);
 const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={
@@ -70,7 +70,7 @@ const nowMinutes=()=>nowDate().getUTCHours()*60+nowDate().getUTCMinutes();
 const dt=x=>x?new Date(x).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'尚未导入';
 const storageKey='keban.v2';
 const hasData=data=>!!data&&data.demo!==true&&K.kinds.every(k=>Array.isArray(data[k]))&&K.kinds.some(k=>data[k].length);
-function newData(){return {grades:[],plans:[],courses:[],colorMode:'nature',unplaced:[],combine:false,start:'',term:'',campusArea:'',periods:[],campus:{},metrics:{},webVPN:true,autoSync:true,extra:null,history:{},source:{}};}
+function newData(){return {grades:[],plans:[],courses:[],colorMode:'nature',unplaced:[],combine:false,start:'',term:'',campusArea:'gz',periods:[],campus:{},metrics:{},webVPN:true,autoSync:true,extra:null,history:{},source:{}};}
 let screenshot=false,updateInfo=null,updateChecking=false,updateDownload=null;
 let previous=null,temporary=!native,locked=false,storageError='',oldWeb=false;
 const legacyKeys=[storageKey,storageKey+'.prev',storageKey+'.auto'];
@@ -96,7 +96,7 @@ function checkedRecord(raw){
  if(typeof data.term==='string')d.term=data.term.slice(0,50);
  if(Array.isArray(data.periods)&&data.periods.length===12&&data.periods.every(t=>typeof t==='string'&&/^\d\d:\d\d-\d\d:\d\d$/.test(t)))d.periods=data.periods;
  // Existing installs stored campus only as a list of times; preserve the chosen campus.
- d.campusArea=['gz','fs'].includes(data.campusArea)?data.campusArea:(d.periods[0]?.startsWith('08:30')?'fs':d.periods[0]?.startsWith('08:00')?'gz':'');
+ d.campusArea=['gz','fs'].includes(data.campusArea)?data.campusArea:(d.periods[0]?.startsWith('08:30')?'fs':'gz');
  d.metrics=K.approvedMetrics(data.metrics);d.campus=K.supplements(data.campus);
  d.extra=K.number(data.extra);d.combine=data.combine===true;d.webVPN=data.webVPN!==false;d.autoSync=data.autoSync!==false;
  d.colorMode=data.colorMode==='time'?'time':'nature';d.unplaced=K.pendingNames(data.unplaced);
@@ -262,7 +262,7 @@ const campusTimes={
  fs:{name:'佛山校区',start:'08:30',periods:['08:30-09:15','09:15-10:00','10:20-11:05','11:05-11:50','14:00-14:45','14:45-15:30','15:50-16:35','16:35-17:20','18:30-19:15','19:15-20:00','20:20-21:05','21:05-21:50']}
 };
 function timeArea(){
- return ['gz','fs'].includes(db.campusArea)?db.campusArea:'';
+ return ['gz','fs'].includes(db.campusArea)?db.campusArea:'gz';
 }
 function effectivePeriods(){return campusTimes[timeArea()||'gz'].periods;}
 function timeLabel(){

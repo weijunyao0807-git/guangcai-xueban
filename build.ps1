@@ -3,7 +3,8 @@ param(
   [string] $Jdk = (Join-Path $PSScriptRoot '../keban-checks/toolchain/jdk17.0.21_1'),
   [string] $Tools = (Join-Path $PSScriptRoot '../keban-checks/toolchain/android-16'),
   [string] $Platform = (Join-Path $PSScriptRoot '../keban-checks/toolchain/android-36/android.jar'),
-  [string] $Destination = (Join-Path $PSScriptRoot '../广财学伴.apk')
+  [string] $Destination = (Join-Path $PSScriptRoot '../广财学伴.apk'),
+  [string] $SigningDirectory = (Join-Path $PSScriptRoot '.signing-local')
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -15,7 +16,7 @@ $java=Join-Path $jdk 'bin/java.exe'
 $aapt=Join-Path $Tools 'aapt2.exe'
 $signer=Join-Path $Tools 'lib/apksigner.jar'
 $build = Join-Path $PSScriptRoot ('build/' + [System.Guid]::NewGuid().ToString('N'))
-$identity = Join-Path $PSScriptRoot '.signing-local'
+$identity = $SigningDirectory
 New-Item -ItemType Directory -Force -Path "$build/assets","$build/obj","$build/dex",$identity | Out-Null
 Push-Location $build
 try {
