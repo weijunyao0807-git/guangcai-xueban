@@ -458,3 +458,52 @@ test('自动同步在后台隐藏执行，不跳转登录页；失败时退出�
  assert.match(js,/if\(hidden\)\{render|if\(!quiet\)\{dialog\.close\(\)/);
  assert.match(js,/if\(native\)autoSync\(\);/);
 });
+const sampleSync=()=>({
+ courses:{term:'2026-2027-1',courses:[
+  {name:'课程甲',day:2,first:1,last:2,weeks:'1-18'},
+  {name:'课程乙',day:3,first:3,last:4,weeks:'1-18'}]},
+ calendar:{term:'2026-2027-1',start:'2026-09-07'},
+ grades:{grades:[{name:'课程甲',credit:2,score:'90'},{name:'课程乙',credit:1,score:'90'}]},
+ progress:[{name:'必修',need:3,done:3,items:[{name:'课程甲',credit:2,acquired:2},{name:'课程乙',credit:1,acquired:1}]}],
+ curriculum:{total:3,targets:{必修:3}}
+});
+test('后台同步保留用户选择的周次、课表搜索和视图',()=>{
+ const p=context(),all=sampleSync();
+ p.ctx.window.receiveSchool(JSON.stringify(all),true,false);
+ p.click('table');p.click('week:2');
+ p.events.input({target:{id:'courseSearch',value:'课程甲'}});
+ p.click('layout:list');
+ assert.match(p.html(),/第 2 周/);
+ assert.match(p.html(),/id="courseSearch"[^>]*value="课程甲"/);
+ assert.doesNotMatch(p.html().split('id="courseResults"')[1],/课程乙/);
+ all.grades.grades[1].score='91';
+ p.ctx.window.receiveSchool(JSON.stringify(all),true,true);
+ assert.equal(p.state().grades[1].score,'91');
+ assert.match(p.html(),/第 2 周/);
+ assert.match(p.html(),/id="courseSearch"[^>]*value="课程甲"/);
+ assert.doesNotMatch(p.html().split('id="courseResults"')[1],/课程乙/);
+});
+test('编辑成绩时不让后台同步重排记录索引，否则编辑可能覆盖其他课程',()=>{
+ const p=context(),all=sampleSync();
+ p.ctx.window.receiveSchool(JSON.stringify(all),true,false);
+ p.click('progress');p.click('editgrade:0');
+ assert.match(p.sheet(),/课程甲/);
+ all.grades.grades.reverse();
+ all.grades.grades[0].score='91';
+ p.ctx.window.receiveSchool(JSON.stringify(all),true,true);
+ assert.equal(p.state().grades[0].name,'课程甲');
+ assert.match(p.el('#flash').textContent,/手动点「同步全部」核对/);
+ assert.equal(p.el('#sheet').open,true);
+ p.events.submit({preventDefault(){},target:{id:'edit',fields:{kind:'grades',idx:'0',name:'课程甲',credit:'2',score:'95'},querySelector:p.el}});
+ assert.equal(p.state().grades[0].name,'课程甲');assert.equal(p.state().grades[0].score,'95');
+ assert.equal(p.state().grades[1].name,'课程乙');
+});
+test('超过十八周后首页显示学期外，课表不能通过课程详情跳到第十九周',()=>{
+ const now=new Date(Date.now()+28800000),day=(now.getUTCDay()+6)%7;
+ const start=new Date(now.getTime()-(19*7+day)*86400000).toISOString().slice(0,10);
+ const p=context({encrypted:JSON.stringify({start,term:'测试学期',grades:[],plans:[],courses:[{name:'课甲',day:2,first:1,last:2,weeks:'1-20'}],autoSync:false})});
+ assert.match(p.html(),/学期外/);
+ p.click('table');p.click('course:0');
+ assert.doesNotMatch(p.sheet(),/data-a="week:19"|data-a="week:20"/);
+ p.click('week:20');assert.match(p.html(),/第 18 周/);
+});

@@ -1,6 +1,12 @@
 # 广财学伴 1.10.7 源码
 
-客户端是无框架的本地网页和一个原生 Android Activity。keban-android/viewer/dist 用于安卓包和单文件预览。手机端使用独立的静态源文件，在线预览未随本版变更。keban-android/reader.js 只在应用内匹配到的教务查询页面运行。gateway.js 仅在学校 WebVPN 资源首页查找可见的教务入口。纯网页没有学校登录和自动读取能力。
+客户端是无框架的本地网页和一个原生 Android Activity。viewer/dist 用于安卓包和单文件预览。手机端使用独立的静态源文件，在线预览未随本版变更。reader.js 只在应用内匹配到的教务查询页面运行。gateway.js 仅在学校 WebVPN 资源首页查找可见的教务入口。纯网页没有学校登录和自动读取能力。
+
+## 待发布优化（基于 1.10.7）
+
+- 后台同步不再将正在查看的课表周次重置为当前周，同一学期内保留全学期课程搜索；编辑或查看明细时不自动替换记录索引，提示手动核对同步，避免误改其他记录。
+- 首页与课表统一 1–18 教学周边界。成绩搜索只计算一次查询词与已计入成绩集合，避免逐条反复扫描成绩统计结果。
+- 修正仓库根目录的测试命令和离线预览输出路径。
 
 ## 1.10.7 学业成绩取消分段筛选
 
@@ -56,14 +62,14 @@
 在源代码根目录使用 Node.js 22 或更新版本。
 
 ```powershell
-node --test keban-android/viewer/tests/core.test.cjs keban-android/viewer/tests/app.test.cjs keban-android/reader.test.cjs keban-android/login.test.cjs
-node keban-android/offline.cjs
+node --test viewer/tests/core.test.cjs viewer/tests/app.test.cjs reader.test.cjs login.test.cjs
+node offline.cjs
 ```
 
 测试使用虚构数据与内存中的表格替身，覆盖学分计算、主修课和培养方案对照、成绩、周次、五页查询顺序、错误记录、保存与撤销。不能代替真机测试。无需在源代码里填写学校账号。使用 JDK 17 可执行独立检查。
 
 ```powershell
-javac -encoding UTF-8 -d checks keban-android/src/RecordCipher.java keban-android/src/SchoolPages.java keban-android/src/SyncQueue.java keban-android/tests/SecurityChecks.java
+javac -encoding UTF-8 -d checks src/RecordCipher.java src/SchoolPages.java src/SyncQueue.java tests/SecurityChecks.java
 java -cp checks school.local.keban.SecurityChecks
 ```
 
@@ -72,10 +78,10 @@ java -cp checks school.local.keban.SecurityChecks
 使用 Windows PowerShell 7，JDK 17、Android SDK Platform 36 的 android.jar 和 Build Tools 36。可以在 Windows 上明确传入这些目录。
 
 ```powershell
-& '.\keban-android\build.ps1' -Jdk 'C:\Dev\jdk-17' -Tools 'C:\Dev\Android\build-tools\36.0.0' -Platform 'C:\Dev\Android\platforms\android-36\android.jar'
+& '.\build.ps1' -Jdk 'C:\Dev\jdk-17' -Tools 'C:\Dev\Android\build-tools\36.0.0' -Platform 'C:\Dev\Android\platforms\android-36\android.jar'
 ```
 
-build.ps1 默认从同目录上级的 keban-checks/toolchain 子目录找工具。首次构建时创建本机签名密钥，口令用 Windows 当前用户的 DPAPI 保护。保留 keban-android/.signing-local 供同一 Windows 用户签名升级，不要公开或分发。源码压缩包不含私钥、口令、编译器和个人学业记录。使用新密钥签名的安装包不能直接覆盖旧签名的版本。
+build.ps1 默认从同目录上级的 keban-checks/toolchain 子目录找工具。首次构建时创建本机签名密钥，口令用 Windows 当前用户的 DPAPI 保护。保留 .signing-local 供同一 Windows 用户签名升级，不要公开或分发。源码压缩包不含私钥、口令、编译器和个人学业记录。使用新密钥签名的安装包不能直接覆盖旧签名的版本。
 
 ## 登录后自动同步
 
@@ -123,7 +129,7 @@ WebVPN 资源首页出现唯一且符合规则的教务系统链接时自动打�
 
 ```powershell
 New-Item -ItemType Directory -Force -Path './security-test-out' | Out-Null
-javac -encoding UTF-8 -d ./security-test-out keban-android/src/RecordCipher.java keban-android/src/SchoolPages.java keban-android/src/SyncQueue.java keban-android/tests/SecurityChecks.java
+javac -encoding UTF-8 -d ./security-test-out src/RecordCipher.java src/SchoolPages.java src/SyncQueue.java tests/SecurityChecks.java
 java -cp ./security-test-out school.local.keban.SecurityChecks
 ```
 

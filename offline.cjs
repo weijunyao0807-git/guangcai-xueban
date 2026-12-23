@@ -15,4 +15,4 @@ const scripts=Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g),m=>"'sha
 if(scripts.length!==2)throw Error('Invalid script count');
 html=html.replace("script-src 'self'","script-src "+scripts.join(' ')).replace("img-src 'self' data:","img-src data:").replace("style-src 'self' 'unsafe-inline'","style-src 'unsafe-inline'");
 if(/src="(?!data:)|url\(campus\.png\)|href="style\.css"/.test(html))throw Error('External reference remains');
-fs.writeFileSync(path.join(__dirname,'../广财学伴-离线预览.html'),html);
+fs.writeFileSync(path.join(__dirname,'广财学伴-离线预览.html'),html);
