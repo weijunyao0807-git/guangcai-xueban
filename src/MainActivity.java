@@ -37,6 +37,7 @@ public final class MainActivity extends Activity {
     static final String UPDATE_API="https://api.github.com/repos/"+UPDATE_REPO+"/releases/latest";
     static final String UPDATE_DOWNLOAD="https://github.com/"+UPDATE_REPO+"/releases/download/";
     static final long UPDATE_INTERVAL=6*60*60*1000L;
+    static final long UPDATE_RETRY=10*60*1000L;
     static final int MATCH=-1, WRAP=-2, BLUE=0xff0675ef, INK=0xff1a2942, MUTED=0xff55657c;
     final Handler timer=new Handler(Looper.getMainLooper());
     SyncQueue plan=new SyncQueue();
@@ -286,23 +287,27 @@ public final class MainActivity extends Activity {
         if(disposed)return;
         if(updateBusy){if(manual)updateManualAfter=true;return;}
         final String current=currentVersion();
+        android.content.SharedPreferences prefs=getSharedPreferences("school",MODE_PRIVATE);
         if(!manual){
-            android.content.SharedPreferences prefs=getSharedPreferences("school",MODE_PRIVATE);
-            if(System.currentTimeMillis()-prefs.getLong("updateAt",0)<UPDATE_INTERVAL){
+            long now=System.currentTimeMillis();
+            boolean cached=now-prefs.getLong("updateAt",0)<UPDATE_INTERVAL;
+            // After a failed lookup wait before retrying; keep showing any confirmed newer release meanwhile.
+            if(cached||now-prefs.getLong("updateTry",0)<UPDATE_RETRY){
                 // Re-show the last confirmed newer release without another network request.
                 String v=prefs.getString("updateVersion",""),u=prefs.getString("updateUrl",""),n=prefs.getString("updateNotes","");
                 if(compareVersion(v,current)>0&&app!=null){
-                    if(updateUrlAllowed(u))updateUrl=u;
+                    if(updateUrlAllowed(u))updateUrl=u;else updateUrl=null;
                     try{
-                        JSONObject cached=new JSONObject();
-                        cached.put("ok",true);cached.put("version",v);cached.put("notes",n);cached.put("url",u);cached.put("manual",false);
-                        pushUpdate(cached.toString());
+                        JSONObject info=new JSONObject();
+                        info.put("ok",true);info.put("version",v);info.put("notes",n);info.put("url",u);info.put("manual",false);
+                        pushUpdate(info.toString());
                     }catch(Exception ignored){}
-                }
+                }else updateUrl=null;
                 return;
             }
         }
         updateBusy=true;
+        prefs.edit().putLong("updateTry",System.currentTimeMillis()).apply();
         new Thread(()->{
             JSONObject result=new JSONObject();
             try{
@@ -324,6 +329,7 @@ public final class MainActivity extends Activity {
                         }
                         JSONObject rel=new JSONObject(new String(buf.toByteArray(),StandardCharsets.UTF_8));
                         String tag=rel.optString("tag_name","");
+                        long checkedAt=System.currentTimeMillis();
                         if(compareVersion(tag,current)>0){
                             JSONArray assets=rel.optJSONArray("assets");
                             String url=null;
@@ -338,19 +344,21 @@ public final class MainActivity extends Activity {
                                 result.put("version",tag);
                                 result.put("url",url);
                                 result.put("notes",notes);
-                                getSharedPreferences("school",MODE_PRIVATE).edit().putLong("updateAt",System.currentTimeMillis())
+                                prefs.edit().putLong("updateAt",checkedAt)
                                     .putString("updateVersion",tag).putString("updateUrl",url).putString("updateNotes",notes).apply();
                             }else{
+                                // A newer tag exists but its APK asset is not uploaded yet.
                                 updateUrl=null;
-                                getSharedPreferences("school",MODE_PRIVATE).edit().putLong("updateAt",System.currentTimeMillis())
+                                prefs.edit().putLong("updateAt",checkedAt)
                                     .remove("updateVersion").remove("updateUrl").remove("updateNotes").apply();
+                                result.put("error","asset");
                             }
                         }else{
                             updateUrl=null;
-                            getSharedPreferences("school",MODE_PRIVATE).edit().putLong("updateAt",System.currentTimeMillis())
+                            prefs.edit().putLong("updateAt",checkedAt)
                                 .remove("updateVersion").remove("updateUrl").remove("updateNotes").apply();
                         }
-                        result.put("ok",true);
+                        if(!result.has("error"))result.put("ok",true);
                     }else result.put("error","http");
                 }finally{c.disconnect();}
             }catch(Exception e){try{result.put("error","network");}catch(Exception ignored){}}
@@ -368,7 +376,8 @@ public final class MainActivity extends Activity {
         if(disposed||app==null)return;
         if(!viewerReady){pendingUpdate=payload;return;}
         pendingUpdate=null;
-        app.evaluateJavascript("window.__kebanUpdate&&window.__kebanUpdate("+payload+")",null);
+        String safe=payload.replace("\u2028","\\u2028").replace("\u2029","\\u2029");
+        app.evaluateJavascript("window.__kebanUpdate&&window.__kebanUpdate("+safe+")",null);
     }
     private void flushUpdate(){
         String payload=pendingUpdate;
@@ -586,7 +595,10 @@ public final class MainActivity extends Activity {
     }
     private void openPortal(boolean vpn){openPortal(vpn,false);}
     private void openPortal(boolean vpn,boolean hidden){
-        if(portal!=null)return;
+        // A tap on「同步全部」while a background sync is running takes over and opens the visible page.
+        if(portal!=null){
+            if(hiddenSync&&!hidden)closePortal();else return;
+        }
         if(!legacyHandled||shield!=null||disposed)return;
         failed=false;usingVPN=vpn;followedLink=false;dashboardPolls=0;hiddenSync=hidden;
         allowQuick=true;schoolReady=false;autoTried=false;showManualOnLogin=false;lastCenter=null;loadLogin();
@@ -951,8 +963,8 @@ public final class MainActivity extends Activity {
         sensitive=true;rememberSession();
         String arg=JSONObject.quote(parts.toString()).replace("\u2028","\\u2028").replace("\u2029","\\u2029");
         closePortal();
-        if(BASE.equals(app.getUrl()))app.evaluateJavascript("window.receiveSchool("+arg+","+(usingVPN?"true":"false")+")",null);
-        if(wasHidden)Toast.makeText(this,"自动同步完成",Toast.LENGTH_SHORT).show();
+        // The viewer applies background results quietly and shows the completion toast; it never switches pages or opens a sheet by itself.
+        if(BASE.equals(app.getUrl()))app.evaluateJavascript("window.receiveSchool("+arg+","+(usingVPN?"true":"false")+","+(wasHidden?"true":"false")+")",null);
     }
     private void closePortal(){
         plan.discardTimetable();

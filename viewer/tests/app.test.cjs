@@ -325,13 +325,16 @@ test('应用版本与 AndroidManifest 一致，更新附件只允许本仓库 re
  const xml=fs.readFileSync(path.join(__dirname,'../../AndroidManifest.xml'),'utf8');
  const java=fs.readFileSync(path.join(__dirname,'../../src/MainActivity.java'),'utf8');
  const name=xml.match(/android:versionName="([^"]+)"/)[1];
- assert.equal(name,'1.10.1');assert.match(xml,/android:versionCode="29"/);
+ assert.equal(name,'1.10.2');assert.match(xml,/android:versionCode="30"/);
  assert.ok(js.includes("const APP_VERSION='"+name+"'"));
  assert.match(java,/UPDATE_REPO="weijunyao0807-git\/guangcai-xueban"/);
  assert.ok(java.includes('UPDATE_API="https://api.github.com/repos/"+UPDATE_REPO+"/releases/latest"'));
  assert.ok(java.includes('UPDATE_DOWNLOAD="https://github.com/"+UPDATE_REPO+"/releases/download/"'));
  assert.match(java,/startsWith\(UPDATE_DOWNLOAD\)/);assert.match(java,/endsWith\("\.apk"\)/);
- assert.match(java,/UPDATE_INTERVAL=6\*60\*60\*1000L/);
+ assert.match(java,/UPDATE_INTERVAL=6\*60\*60\*1000L/);assert.match(java,/UPDATE_RETRY=10\*60\*1000L/);
+ assert.ok(java.includes('now-prefs.getLong("updateTry",0)<UPDATE_RETRY'));
+ assert.ok(java.includes('putLong("updateTry",System.currentTimeMillis())'));
+ assert.ok(java.includes('String safe=payload.replace("\\u2028","\\\\u2028")'));
  assert.doesNotMatch(js,/fetch\(|XMLHttpRequest/);
  assert.match(java,/private void checkUpdate\(boolean manual\)/);
  assert.match(java,/private void openUpdate\(\)/);
@@ -348,14 +351,46 @@ test('发现新版本时首页和欢迎页显示横幅，点按发出打开更�
 });
 test('设置中可手动检查更新：失败提示、已是最新与更新说明弹层',()=>{
  const p=context({encrypted:JSON.stringify({courses:[],grades:[],plans:[{name:'总学分',need:90,done:20}],autoSync:false})});
- p.click('settings');assert.match(p.sheet(),/检查更新/);assert.match(p.sheet(),/当前版本 1\.10\.1/);
+ p.click('settings');assert.match(p.sheet(),/检查更新/);assert.match(p.sheet(),/当前版本 1\.10\.2/);
  p.click('checkupdate');assert.equal(p.ctx.location.href,'https://keban.invalid/cmd/check-update');assert.match(p.el('#flash').textContent,/正在检查更新/);
  p.ctx.window.__kebanUpdate({error:'network',manual:true});assert.match(p.el('#flash').textContent,/检查更新失败/);
- p.click('checkupdate');p.ctx.window.__kebanUpdate({ok:true,manual:true});assert.match(p.el('#flash').textContent,/已是最新版本 1\.10\.1/);
+ p.click('checkupdate');p.ctx.window.__kebanUpdate({ok:true,manual:true});assert.match(p.el('#flash').textContent,/已是最新版本 1\.10\.2/);
  p.click('checkupdate');p.ctx.window.__kebanUpdate({ok:true,manual:true,version:'v1.10.2',notes:'第一行\n第二行 <script>bad</script>'});
  assert.match(p.sheet(),/发现新版本/);assert.match(p.sheet(),/v1\.10\.2/);assert.match(p.sheet(),/第一行/);assert.doesNotMatch(p.sheet(),/<script>bad/);
  assert.match(p.sheet(),/data-a="update"/);assert.match(p.sheet(),/覆盖安装/);
  p.click('update');assert.equal(p.ctx.location.href,'https://keban.invalid/cmd/update');
+});
+test('后台自动同步不改动当前页面或已打开的弹层，需核对的内容只提示不弹窗',()=>{
+ const term='2026-2027-1';
+ const all={courses:{term,courses:[{name:'甲',day:2,first:1,last:2,weeks:'1-14'}]},calendar:{term,start:'2026-09-07'},
+  grades:{grades:[{name:'甲',credit:2,score:'90'},{name:'乙',credit:1,score:'90'}]},
+  progress:[{name:'必修',need:3,done:3,items:[{name:'甲',credit:2,acquired:2},{name:'乙',credit:1,acquired:1}]}],curriculum:{total:3,targets:{必修:3}}};
+ const p=context();
+ p.ctx.window.receiveSchool(JSON.stringify(all),true,false);
+ assert.equal(p.el('#sheet').open,false);
+ p.click('table');p.click('settings');
+ const before=p.html();assert.equal(p.el('#sheet').open,true);assert.match(p.sheet(),/设置/);
+ all.grades.grades[1].score='91';
+ p.ctx.window.receiveSchool(JSON.stringify(all),true,true);
+ assert.equal(p.el('#sheet').open,true);assert.match(p.sheet(),/设置/);assert.equal(p.html(),before);
+ assert.equal(p.state().grades[1].score,'91');assert.match(p.el('#flash').textContent,/自动同步完成/);
+ p.click('close');
+ const part={grades:{grades:[{name:'甲',credit:2,score:'92'}]}};
+ p.ctx.window.receiveSchool(JSON.stringify(part),true,true);
+ assert.equal(p.el('#sheet').open,false);assert.equal(p.state().grades[1].score,'91');
+ assert.match(p.el('#flash').textContent,/手动点「同步全部」核对/);
+});
+test('检查更新无新版本时清除过期提示，新版本缺少附件时给出说明',()=>{
+ const p=context({encrypted:JSON.stringify({courses:[],grades:[],plans:[{name:'总学分',need:90,done:20}],autoSync:false})});
+ p.ctx.window.__kebanUpdate({ok:true,manual:false,version:'v1.11.0',notes:'旧提示'});
+ assert.match(p.html(),/发现新版本 v1\.11\.0/);
+ p.ctx.window.__kebanUpdate({ok:true,manual:false});
+ assert.doesNotMatch(p.html(),/发现新版本/);
+ p.ctx.window.__kebanUpdate({ok:true,manual:false,version:'v1.11.0'});
+ p.click('settings');p.ctx.window.__kebanUpdate({ok:true,manual:true});
+ assert.match(p.el('#flash').textContent,/已是最新版本 1\.10\.2/);assert.doesNotMatch(p.sheet(),/发现新版本/);
+ p.click('checkupdate');p.ctx.window.__kebanUpdate({error:'asset',manual:true});
+ assert.match(p.el('#flash').textContent,/安装包尚未上传/);
 });
 test('网页预览不显示更新提示，在线事件只触发更新检查命令',()=>{
  const q=context({native:false});q.ctx.window.__kebanUpdate({version:'v9.9.9',notes:'x'});
@@ -371,9 +406,14 @@ test('自动同步在后台隐藏执行，不跳转登录页；失败时退出�
  assert.match(java,/root\.addView\(overlay,0,new FrameLayout\.LayoutParams\(MATCH,MATCH\)\)/);
  assert.match(java,/hiddenSync=hidden/);
  assert.match(java,/if\(hiddenSync\)\{abortHidden\("自动同步需要校方验证/);
- assert.match(java,/if\(wasHidden\)Toast\.makeText\(this,"自动同步完成"/);
+ assert.ok(java.includes('window.receiveSchool("+arg+","+(usingVPN?"true":"false")+","+(wasHidden?"true":"false")+")'));
  assert.match(java,/portal!=null&&!hiddenSync/);
  const js=fs.readFileSync(path.join(__dirname,'../dist/app.js'),'utf8');
+ assert.ok(java.includes('if(portal!=null){\n            if(hiddenSync&&!hidden)closePortal();else return;'));
  assert.match(js,/window\.__kebanResume=\(\)=>autoSync\(\)/);
+ assert.match(js,/applyInfo\(info,false,true\)/);
+ assert.match(js,/window\.receiveSchool=function\(payload,webVPN=true,hidden=false\)/);
+ assert.match(js,/if\(hidden\)\{[\s\S]{0,400}toast\(info\.notes&&info\.notes\.length\?'自动同步完成/);
+ assert.match(js,/if\(hidden\)\{render|if\(!quiet\)\{dialog\.close\(\)/);
  assert.match(js,/if\(native\)autoSync\(\);/);
 });

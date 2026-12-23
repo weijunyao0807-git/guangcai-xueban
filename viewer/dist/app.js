@@ -2,7 +2,7 @@
 'use strict';
 const K=createKebanCore(), native=document.querySelector('meta[name=client]').content==='android';
 // 与 AndroidManifest.xml 的 versionName 保持一致（测试会校验）。
-const APP_VERSION='1.10.1';
+const APP_VERSION='1.10.2';
 const $=s=>document.querySelector(s);
 const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={
@@ -145,17 +145,20 @@ const termWeeks=()=>18;
 const todayWeek=()=>Math.min(termWeeks(),Math.max(1,active()));
 viewWeek=todayWeek();
 function toast(msg){clearTimeout(saveTimer);$('#flash').textContent=msg;$('#flash').className='show';saveTimer=setTimeout(()=>$('#flash').className='',3700);}
-function write(next,msg,undo=true){
+function write(next,msg,undo=true,quiet=false){
  if(locked||storageError)return false;
  try{persist(next);}
  catch{
   const err=dialog.querySelector('.error'),warning='本机加密保存失败，请检查锁屏和可用空间。不会改用明文保存。';
+  if(quiet){toast(warning);return false;}
   if(dialog.open&&err)err.textContent=warning;else{dialog.close();toast(warning);}
   return false;
  }
  previous=undo&&hasData(db)&&hasData(next)?db:null;
- db=next;dialog.close();dialog.innerHTML='';viewWeek=todayWeek();render(false);
- if(msg)toast(temporary?'已在本次会话更新，未写入本地存储':msg);return true;
+ db=next;viewWeek=todayWeek();
+ if(!quiet){dialog.close();dialog.innerHTML='';}
+ render(false);
+ if(msg&&!quiet)toast(temporary?'已在本次会话更新，未写入本地存储':msg);return true;
 }
 function toReal(){return JSON.parse(JSON.stringify(db));}
 const update=(d,k,source)=>{d.source[k]=source;d.history[k]=Date.now();};
@@ -481,14 +484,23 @@ function applyUpdate(info){
  if(!native)return;
  updateChecking=false;
  if(!info||typeof info!=='object')return;
- if(info.error){if(info.manual)toast('检查更新失败，请检查网络后重试');return;}
+ if(info.error){
+  if(info.manual)toast(info.error==='asset'?'发现新版本，但安装包尚未上传，请稍后再试':'检查更新失败，请检查网络后重试');
+  return;
+ }
  const version=typeof info.version==='string'&&info.version?info.version:'';
- const fresh=!!version&&(!updateInfo||updateInfo.version!==version);
- if(version)updateInfo={version,notes:typeof info.notes==='string'?info.notes:'',url:typeof info.url==='string'?info.url:''};
- if(info.manual){
-  if(updateInfo)updateSheet();else toast('已是最新版本 '+APP_VERSION);
- }else if(version){
-  if(fresh)toast('发现新版本 '+version+'，首页可下载');
+ if(!version){
+  // A successful lookup without a newer tag means the cached banner (if any) is stale.
+  const had=!!updateInfo;updateInfo=null;
+  if(info.manual)toast('已是最新版本 '+APP_VERSION);
+  else if(had&&(page==='home'||!hasData(db)))render(false);
+  return;
+ }
+ const fresh=!updateInfo||updateInfo.version!==version;
+ updateInfo={version,notes:typeof info.notes==='string'?info.notes:'',url:typeof info.url==='string'?info.url:''};
+ if(info.manual)updateSheet();
+ else if(fresh){
+  toast('发现新版本 '+version+'，首页可下载');
   if(page==='home'||!hasData(db))render(false);
  }
 }
@@ -629,7 +641,7 @@ function preview(info){
  ${info.school&&rows.length?act('sync','重新同步','soft wide'):''}
  ${rows.length?act('confirm',hasData(db)&&info.school?'确认是本人同一账号，更新':'确认更新','primary wide'):act('sync','返回同步','primary wide')}${hasData(db)&&!info.school&&rows.length===1&&rows[0]!=='plans'?act('merge','仅追加新记录','soft wide'):''}`);
 }
-function applyInfo(info,merge=false){
+function applyInfo(info,merge=false,hidden=false){
  const startField=dialog.open?dialog.querySelector('#firstMonday'):null;
  if(!info.school&&!info.start&&info.set.courses.length&&startField){
   if(!startField.value||!startField.checkValidity()||K.weekday(startField.value)!==1){dialog.querySelector('.error').textContent='请按学校周历选择第一周的星期一。';return;}
@@ -656,14 +668,21 @@ function applyInfo(info,merge=false){
   else if(!merge)d.unplaced=[];
  }
  const message=full?'同步完成 · '+d.courses.length+' 条排课 · '+d.grades.length+' 条成绩':school?'已同步可核对的记录':'已更新确认的记录';
+ if(hidden){
+  // Background sync must not close a sheet or jump away from the page the user is viewing.
+  if(write(d,school?message:'导入成功',!school,true))toast(info.notes&&info.notes.length?'自动同步完成，本次有差异提示，点「同步全部」可查看':'自动同步完成');
+  return;
+ }
  if(write(d,school?message:'导入成功',!school)){
   pending=null;go('home');
   if(full&&info.notes.length)sheet('已同步，以下差异请核对','<p>'+info.notes.map(e).join('</p><p>')+'</p>'+act('close','查看首页','primary wide'));
  }
 }
-window.receiveSchool=function(payload,webVPN=true){
+window.receiveSchool=function(payload,webVPN=true,hidden=false){
  try{
-  if(!native||locked||storageError||typeof payload!=='string'||payload.length>1800000)return;
+  if(!native||locked||storageError||typeof payload!=='string'||payload.length>1800000){
+   if(hidden)toast(locked||storageError?'自动同步已完成，请先处理本机提示':'自动同步已完成');return;
+  }
   const info=K.reconcile(JSON.parse(payload));
   info.school=true;info.webVPN=webVPN!==false;
   const shrinking=hasData(db)&&(info.set.grades.length<db.grades.length||info.set.plans.length<db.plans.length);
@@ -679,8 +698,15 @@ window.receiveSchool=function(payload,webVPN=true){
    info.notes.push('课表与学校周历未对应，已保留原课表。请稍后重新同步。');
   }
   const firstSchedule=!hasData(db)&&info.start&&info.set.courses.length&&!info.set.skipped&&!info.set.uncertain;
+  if(hidden){
+   const auto=(info.automatic&&!shrinking&&!loss.length)||firstSchedule;
+   if(auto){applyInfo(info,false,true);return;}
+   const got=!!(info.set.courses.length||info.set.grades.length||info.set.plans.length||info.clearSchedule);
+   toast(got?'自动同步已读取新内容，请手动点「同步全部」核对':'自动同步完成');
+   return;
+  }
   if((info.automatic&&!shrinking&&!loss.length)||firstSchedule)applyInfo(info);else preview(info);
- }catch{toast('同步内容未通过检查，原数据已保留');}
+ }catch{toast(hidden?'自动同步内容未通过检查，原数据已保留':'同步内容未通过检查，原数据已保留');}
 };
 function cmd(s){if(native)location.href='https://keban.invalid/cmd/'+s;}
 function details(){
