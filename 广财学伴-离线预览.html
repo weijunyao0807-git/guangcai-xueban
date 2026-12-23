@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#f5f6fa">
 <meta name="description" content="广财学伴 · 在本机查看学期课表、主修学分和学业成绩。">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-sZ/PTuM4ACA+OrGzFO6giD1AJ+LzF6gCTC8CSXdUdRo=' 'sha256-pfxe0+3vN5JvcEW6lXLFdZMgojMvptbSmWXCsME3+cM='; img-src data:; style-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-sZ/PTuM4ACA+OrGzFO6giD1AJ+LzF6gCTC8CSXdUdRo=' 'sha256-A6UE4AP9lr0hVrmAK5ixxKpC/vMQLUSKoG7U+Va/VFY='; img-src data:; style-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <meta name="client" content="web">
 <title>广财学伴</title>
 <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImEiIHgyPSIuODUiIHkyPSIxIj48c3RvcCBzdG9wLWNvbG9yPSIjNDVjMWZmIi8+PHN0b3Agb2Zmc2V0PSIuNyIgc3RvcC1jb2xvcj0iIzA4N2FmYSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzE2NjBlZiIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxyZWN0IHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiByeD0iMjYiIGZpbGw9InVybCgjYSkiLz48cGF0aCBmaWxsPSIjYjlmM2ZmIiBkPSJNMTcgNDhxMTYtMSAzMCAxMHYyMlEzMSA2OSAxNyA2OXpNODMgNDhRNjcgNDcgNTMgNTh2MjJxMTYtMTEgMzAtMTF6Ii8+PHBhdGggZmlsbD0id2hpdGUiIGQ9Im0xNiAzNCAzNC0xNSAzNCAxNS0zNCAxNnpNMTcgNDhxMTcgMCAzMCAxMHYxNlEzMyA2NSAxNyA2NVoiLz48cGF0aCBmaWxsPSIjZTBmY2ZmIiBkPSJNODMgNDhRNjYgNDggNTMgNTh2MTZxMTQtOSAzMC05WiIvPjwvc3ZnPgo=">
@@ -974,7 +974,7 @@ if (typeof module==='object')module.exports=createKebanCore();
 'use strict';
 const K=createKebanCore(), native=document.querySelector('meta[name=client]').content==='android';
 // 与 AndroidManifest.xml 的 versionName 保持一致（测试会校验）。
-const APP_VERSION='1.10.5';
+const APP_VERSION='1.10.6';
 const $=s=>document.querySelector(s);
 const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={
