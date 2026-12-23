@@ -1,0 +1,822 @@
+package school.local.keban;
+
+import android.app.Activity;
+import android.net.http.SslError;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import android.content.Intent;
+import android.content.ActivityNotFoundException;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
+import android.webkit.*;
+import android.widget.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import org.json.*;
+
+/** Local viewer and school browser have separate origins. Neither exposes a JavaScript interface. */
+public final class MainActivity extends Activity {
+    static final String BASE="https://keban.invalid/";
+    static final String GUIDE="https://xxb.gdufe.edu.cn/2023/0918/c11504a195544/page.htm";
+    static final int MATCH=-1, WRAP=-2, BLUE=0xff0675ef, INK=0xff1a2942, MUTED=0xff55657c;
+    final Handler timer=new Handler(Looper.getMainLooper());
+    SyncQueue plan=new SyncQueue();
+    final Set<String> collected=new HashSet<>();
+    String academicRoot,gateway;
+    Vault accountVault,credentialVault;
+    String savedAccount="",savedSecret="";
+    int dashboardPolls,checks;
+    boolean followedLink;
+    ProgressBar total;
+    final ExecutorService storage=Executors.newSingleThreadExecutor();
+    FrameLayout root;
+    Vault vault;
+    LinearLayout shield;
+    boolean sensitive, usingVPN, disposed, legacyHandled;
+    int browserGeneration;
+    LinearLayout overlay, failure, tools;
+    WebView app, portal;
+    static final String NOTE_SYNC="请点击页面中的「教务系统」，登录成功后自动同步。请勿向任何人转发登录链接或验证码。";
+    static final String[][] TUTORIAL={
+        {"1 / 4 · 找到入口","在上方学校页面找到「通用业务」一栏，点击「教务系统」。页面只有一个教务链接时，应用会自动帮你点开。"},
+        {"2 / 4 · 完成登录","登录页会自动弹出学伴登录框：输入学号和密码，勾选「自动登录」后账号密码加密存在本机，下次同步会自动登录；验证码或二次验证按页面提示完成。"},
+        {"3 / 4 · 自动同步","登录成功后不用再点任何东西，也不要关闭页面，应用会自动进入学业页面并读取课表、成绩、学分。开启自动登录与自动同步后，下次打开应用会自动完成这些步骤。"},
+        {"4 / 4 · 查看结果","底部提示同步完成后即可查看。若找不到入口，点右上角「换入口」，或回首页重新点「同步全部」。"}
+    };
+    TextView status,host,go,reason,advice,failureAdvice;
+    ProgressBar loading;
+    boolean running, busy, failed;
+    int epoch=0;
+    JSONObject parts=new JSONObject();
+    String reader,loginScript;
+    FrameLayout stage,tutorial;
+    TextView stageLabel,tutorialTitle,tutorialBody,tutorialPrev,tutorialNext;
+    LinearLayout tutorialBar;
+    int tutorialStep;
+    LoginPanel login;
+    boolean allowQuick,schoolReady,remembered,autoTried,showManualOnLogin,loginLoaded,pendingAuto,pendingAutoVPN;
+    String lastCenter,sessionCenter;
+    boolean resuming;
+    private static final String SESSION="session-v15";
+    int px(int dp){return Math.round(getResources().getDisplayMetrics().density*dp);}
+    @Override public void onCreate(Bundle saved){
+        super.onCreate(saved);
+        // Screenshots reflect the masked on-screen UI. Keep app-switcher previews private.
+        if(Build.VERSION.SDK_INT>=33)setRecentsScreenshotEnabled(false);
+        WebView.setWebContentsDebuggingEnabled(false);
+        ServiceWorkerWebSettings workers=ServiceWorkerController.getInstance().getServiceWorkerWebSettings();
+        workers.setBlockNetworkLoads(true);workers.setAllowContentAccess(false);workers.setAllowFileAccess(false);
+        vault=new Vault(this);
+        accountVault=Vault.account(this);credentialVault=Vault.credential(this);
+        loadLogin();
+        if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        // Never restore a pre-upgrade login route.
+        getSharedPreferences("school",MODE_PRIVATE).edit().remove("direct").apply();
+        root=new FrameLayout(this);
+        root.setBackgroundColor(0xfff4f6fa);
+        setContentView(root);
+        if(Build.VERSION.SDK_INT>=30)root.setOnApplyWindowInsetsListener((v,insets)->{
+            android.graphics.Insets s=insets.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout()|android.view.WindowInsets.Type.ime());
+            v.setPadding(s.left,s.top,s.right,s.bottom);
+            return android.view.WindowInsets.CONSUMED;
+        });
+        app=createView();
+        app.setWebChromeClient(new WebChromeClient(){
+            @Override public boolean onJsPrompt(WebView v,String url,String message,String value,JsPromptResult answer){
+                if(disposed||v!=app||!BASE.equals(v.getUrl())||!(BASE.equals(url)||BASE.equals(url+"/"))
+                    ||!"keban.vault".equals(message)||portal!=null||shield!=null){
+                    answer.cancel();return true;
+                }
+                handleStore(value,answer);
+                return true;
+            }
+        });
+        // All viewer resources are served by the local-only allowlist below.
+        app.setWebViewClient(new WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r){
+                String u=r.getUrl().toString();
+                if(!disposed&&portal==null&&shield==null&&r.isForMainFrame()&&u.startsWith(BASE+"cmd/")&&view==app&&BASE.equals(app.getUrl())){
+                    String cmd=u.substring((BASE+"cmd/").length());
+                    if("logout".equals(cmd))signOut();
+                    else if("forget-login".equals(cmd)){
+                        forgetSession();forgetLogin();clearBrowser(()->Toast.makeText(MainActivity.this,"已清除校方登录状态和保存的登录信息",Toast.LENGTH_SHORT).show());
+                    }
+                    else if("guide".equals(cmd))showGuide();
+                    else if(("web-auto".equals(cmd)||"direct-auto".equals(cmd))&&legacyHandled)openPortal(cmd.startsWith("web-"));
+                    else if(("auto-web".equals(cmd)||"auto-direct".equals(cmd))&&legacyHandled)autoSync(cmd.startsWith("auto-web"));
+                }
+                return true;
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r){
+                if(!r.getUrl().toString().startsWith(BASE))return denied();
+                String path=r.getUrl().getPath();
+                if("/".equals(path))path="/index.html";
+                String mime;
+                switch(path){
+                    case "/index.html":mime="text/html";break;
+                    case "/style.css":mime="text/css";break;
+                    case "/core.js":case "/app.js":mime="application/javascript";break;
+                    case "/campus.png":mime="image/png";break;
+                    case "/icon.svg":mime="image/svg+xml";break;
+                    default:return denied();
+                }
+                try{
+                    WebResourceResponse response=new WebResourceResponse(mime,mime.startsWith("image/")?null:"UTF-8",getAssets().open(path.substring(1)));
+                    Map<String,String> headers=new HashMap<>();
+                    headers.put("Content-Security-Policy","default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; form-action 'none'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; worker-src 'none'; base-uri 'none'");
+                    headers.put("Cache-Control","no-store");response.setResponseHeaders(headers);return response;
+                }catch(IOException e){return denied();}
+            }
+        });
+        root.addView(app,new FrameLayout.LayoutParams(MATCH,MATCH));
+        gateway=asset("gateway.js");
+        reader="(function(options){'use strict';\n"+asset("core.js")+"\n"+asset("reader.js")+"\nreturn readAcademicPage(createKebanCore(),options);})";
+        loginScript=asset("login.js");
+        remembered=getSharedPreferences("school",MODE_PRIVATE).getBoolean(SESSION,false);
+        if(!remembered)clearBrowser(null);
+        app.loadUrl(BASE);
+    }
+    private WebView createView(){
+        WebView view=new WebView(this);
+        WebSettings s=view.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);s.setAllowContentAccess(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        s.setGeolocationEnabled(false);s.setSavePassword(false);s.setSaveFormData(false);
+        s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);
+        s.setMediaPlaybackRequiresUserGesture(true);
+        view.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        if(Build.VERSION.SDK_INT>=29)view.setImportantForContentCapture(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS);
+        view.setSaveEnabled(false);view.setFilterTouchesWhenObscured(true);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(view,false);
+        view.setDownloadListener((url,user,disposition,mime,size)->{});
+        s.setJavaScriptCanOpenWindowsAutomatically(false);
+        s.setSupportMultipleWindows(false);
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        view.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        return view;
+    }
+    private String asset(String name){
+        try(BufferedReader in=new BufferedReader(new InputStreamReader(getAssets().open(name),StandardCharsets.UTF_8))){
+            StringBuilder s=new StringBuilder();String line;
+            while((line=in.readLine())!=null)s.append(line).append('\n');
+            return s.toString();
+        }catch(IOException e){throw new IllegalStateException("Missing resource");}
+    }
+    static WebResourceResponse denied(){return new WebResourceResponse("text/plain","utf-8",403,"Forbidden",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));}
+    private boolean trusted(Uri u){return u!=null&&SchoolPages.trusted(u.toString());}
+    private boolean readable(Uri u){return u!=null&&SchoolPages.readable(u.toString());}
+    // This channel exists only on the offline, allowlisted viewer at BASE. No school page gets it.
+    private void handleStore(String value,JsPromptResult answer){
+        try{
+            if(value==null||value.length()>RecordCipher.LIMIT+256)throw new IOException("size");
+            JSONArray args=new JSONArray(value);
+            String operation=args.getString(0);
+            if("ready".equals(operation)){
+                legacyHandled=true;
+                if(!remembered)WebStorage.getInstance().deleteAllData();
+                answer.confirm("ok");return;
+            }
+            boolean read="read".equals(operation),wipe="wipe".equals(operation);
+            if(!read&&!wipe&&!"save".equals(operation))throw new IOException("operation");
+            if(wipe){forgetSession();forgetLogin();}
+            final String payload=(!read&&!wipe)?args.getString(1):null;
+            if(payload!=null&&(!payload.startsWith("{")||!payload.endsWith("}")))throw new IOException("record");
+            storage.execute(()->{
+                String status;
+                try{
+                    if(read){
+                        String data=vault.load();
+                        status=data.isEmpty()?"empty":"data:"+data;
+                    }else{
+                        if(wipe)vault.wipe();else vault.save(payload);
+                        status="ok";
+                    }
+                }catch(Exception e){status="error";}
+                final String result=status;
+                runOnUiThread(()->{
+                    if(disposed)return;
+                    if("ok".equals(result))sensitive=!wipe;
+                    answer.confirm(result);
+                });
+            });
+        }catch(Exception e){answer.confirm("error");}
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        // WebView may not dispatch visibilitychange when returning to the app; let the viewer run its throttled auto sync check.
+        if(!disposed&&app!=null)app.evaluateJavascript("window.__kebanResume&&window.__kebanResume()",null);
+    }
+    @Override protected void onStop(){
+        // 离开应用时只清理未提交的快捷登录输入，不再用密码或指纹重新锁定应用。
+        if(login!=null)login.onBackground();
+        super.onStop();
+    }
+    private void showGuide(){
+        try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(GUIDE)));}
+        catch(ActivityNotFoundException e){Toast.makeText(this,"请用浏览器查看广财教务部的校外访问指南",Toast.LENGTH_LONG).show();}
+    }
+    private void showTutorial(){
+        if(stage==null||failed||portal==null)return;
+        if(tutorial==null)buildTutorial();
+        tutorialStep=0;updateTutorial();
+        if(tutorial.getParent()==null)stage.addView(tutorial,new FrameLayout.LayoutParams(MATCH,WRAP,Gravity.BOTTOM));
+        tutorial.setVisibility(View.VISIBLE);
+    }
+    private void hideTutorial(){
+        if(tutorial!=null)tutorial.setVisibility(View.GONE);
+    }
+    private void buildTutorial(){
+        tutorial=new FrameLayout(this);
+        LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(px(16),px(10),px(16),px(12));
+        GradientDrawable bg=new GradientDrawable();bg.setCornerRadius(px(18));bg.setColor(Color.WHITE);bg.setStroke(px(1),0xffdfe8f3);
+        card.setBackground(bg);card.setElevation(px(8));
+        LinearLayout head=line();head.setPadding(0,0,0,0);
+        tutorialTitle=text("",15,INK);tutorialTitle.setGravity(Gravity.START);tutorialTitle.setTypeface(null,android.graphics.Typeface.BOLD);
+        head.addView(tutorialTitle,new LinearLayout.LayoutParams(0,WRAP,1));
+        head.addView(button("关闭",false,v->hideTutorial()),new LinearLayout.LayoutParams(WRAP,WRAP));
+        card.addView(head,new LinearLayout.LayoutParams(MATCH,WRAP));
+        tutorialBody=text("",14,MUTED);tutorialBody.setGravity(Gravity.START);tutorialBody.setLineSpacing(px(4),1);
+        tutorialBody.setPadding(0,px(2),0,px(6));
+        card.addView(tutorialBody,new LinearLayout.LayoutParams(MATCH,WRAP));
+        LinearLayout nav=line();nav.setPadding(0,px(4),0,0);
+        tutorialPrev=button("上一步",false,v->{
+            if(tutorialStep>0){tutorialStep--;updateTutorial();}
+        });
+        nav.addView(tutorialPrev,new LinearLayout.LayoutParams(0,WRAP,1));
+        tutorialNext=button("下一步",true,v->{
+            if(tutorialStep>=TUTORIAL.length-1)hideTutorial();
+            else{tutorialStep++;updateTutorial();}
+        });
+        LinearLayout.LayoutParams nextLp=new LinearLayout.LayoutParams(0,WRAP,1);nextLp.leftMargin=px(10);
+        nav.addView(tutorialNext,nextLp);
+        card.addView(nav,new LinearLayout.LayoutParams(MATCH,WRAP));
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(MATCH,WRAP,Gravity.BOTTOM);
+        lp.setMargins(px(12),0,px(12),px(12));
+        tutorial.addView(card,lp);
+    }
+    private void updateTutorial(){
+        int index=Math.max(0,Math.min(tutorialStep,TUTORIAL.length-1));
+        String[] step=TUTORIAL[index];
+        tutorialTitle.setText("同步教程 "+step[0]);
+        tutorialBody.setText(step[1]);
+        tutorialPrev.setVisibility(tutorialStep>0?View.VISIBLE:View.INVISIBLE);
+        tutorialNext.setText(tutorialStep>=TUTORIAL.length-1?"我知道了":"下一步");
+    }
+    TextView text(String label,int size,int color){
+        TextView v=new TextView(this);v.setTextSize(size);v.setTextColor(color);v.setText(label);v.setGravity(Gravity.CENTER);
+        v.setPadding(px(6),px(4),px(6),px(4));return v;
+    }
+    TextView button(String label,boolean primary,View.OnClickListener action){
+        TextView v=text(label,15,primary?Color.WHITE:BLUE);v.setMinHeight(px(44));v.setMinWidth(px(52));v.setOnClickListener(action);
+        GradientDrawable shape=new GradientDrawable();shape.setCornerRadius(px(16));shape.setColor(primary?BLUE:0xffedf4ff);
+        v.setBackground(shape);v.setPadding(px(10),px(7),px(10),px(7));return v;
+    }
+    private LinearLayout line(){
+        LinearLayout bar=new LinearLayout(this);bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setPadding(px(10),px(6),px(10),px(6));bar.setGravity(Gravity.CENTER_VERTICAL);return bar;
+    }
+    private void forgetSession(){
+        remembered=false;sessionCenter=null;
+        getSharedPreferences("school",MODE_PRIVATE).edit().remove(SESSION).commit();
+    }
+    private void loadLogin(){
+        storage.execute(()->{
+            String account="",secret="";
+            try{
+                String stored=credentialVault.load();
+                int split=stored.indexOf('\n');
+                if(split>0&&split<=128&&stored.length()<=split+257){
+                    account=stored.substring(0,split).trim();secret=stored.substring(split+1);
+                    if(account.isEmpty()||secret.isEmpty()){account="";secret="";}
+                }
+            }catch(Exception ignored){}
+            if(account.isEmpty()){try{String a=accountVault.load();if(a.length()<=128)account=a;}catch(Exception ignored){}}
+            final String recoveredAccount=account,recoveredSecret=secret;
+            runOnUiThread(()->{
+                if(disposed)return;
+                savedAccount=recoveredAccount;savedSecret=recoveredSecret;loginLoaded=true;
+                if(pendingAuto){pendingAuto=false;autoSync(pendingAutoVPN);}
+            });
+        });
+    }
+    // Opt-in auto login. Only keystore-encrypted local files, never records, logs, links or scripts.
+    void rememberCredential(String value,String secret){
+        String name=value==null?"":value.trim(),code=secret==null?"":secret;
+        if(name.isEmpty()||name.length()>128||code.isEmpty()||code.length()>256)return;
+        savedAccount=name;savedSecret=code;
+        final String payload=name+"\n"+code;
+        storage.execute(()->{
+            try{credentialVault.save(payload);accountVault.wipe();}catch(Exception ignored){}
+        });
+    }
+    void rememberAccount(String value){
+        String name=value==null?"":value.trim();
+        if(name.isEmpty()||name.length()>128)return;
+        savedAccount=name;savedSecret="";
+        storage.execute(()->{
+            try{accountVault.save(name);credentialVault.wipe();}catch(Exception ignored){}
+        });
+    }
+    void forgetLogin(){
+        savedAccount="";savedSecret="";
+        storage.execute(()->{
+            try{credentialVault.wipe();}catch(Exception ignored){}
+            try{accountVault.wipe();}catch(Exception ignored){}
+        });
+    }
+    private void rememberSession(){
+        if(academicRoot==null||collected.isEmpty())return;
+        remembered=true;sessionCenter=lastCenter!=null&&academicRoot.equals(SchoolPages.academicRoot(lastCenter))?lastCenter:null;
+        getSharedPreferences("school",MODE_PRIVATE).edit().putBoolean(SESSION,true).apply();
+        // WebView owns the cookies and their expiration. Do not extract or extend them.
+        CookieManager.getInstance().flush();
+    }
+    private void releaseLogin(){
+        if(login==null)return;
+        login.release();stage.removeView(login);login=null;
+        status.setVisibility(View.VISIBLE);
+    }
+    void useSchoolPage(String message){
+        releaseLogin();allowQuick=false;status.setText(message);
+        if(stageLabel!=null)stageLabel.setText("请按校方页面提示登录或验证");
+    }
+    private void stageReady(WebView target,String url,int id){
+        if(id!=epoch||portal!=target||failed||!url.equals(target.getUrl())||login!=null)return;
+        schoolReady=true;
+        if(advice!=null)advice.setVisibility(View.GONE);
+        if(SchoolPages.readable(url)){
+            stageLabel.setText("已进入教务系统，正在自动读取学业信息…");
+            schedule(120);return;
+        }
+        if(SchoolPages.dashboard(url)){
+            stageLabel.setText("请点击页面中的「教务系统」，再完成登录");
+            schedule(120);return;
+        }
+        if(SchoolPages.passwordPage(url))resuming=false;
+        if(usingVPN&&SchoolPages.passwordPage(url)&&(allowQuick||showManualOnLogin)&&login==null){
+            target.evaluateJavascript(LoginPanel.script(loginScript,url,"",""),ok->{
+                if(id!=epoch||portal!=target||failed||!url.equals(target.getUrl())||login!=null)return;
+                final String saved=savedAccount,secret=savedSecret;
+                final boolean auto=allowQuick&&!autoTried&&secret!=null&&!secret.isEmpty()&&saved!=null&&!saved.isEmpty();
+                allowQuick=false;showManualOnLogin=false;
+                if("true".equals(ok)){
+                    if(auto){
+                        // One automatic attempt per sync. Saved credentials only travel through the page's private port.
+                        autoTried=true;
+                        status.setVisibility(View.VISIBLE);
+                        status.setText("正在自动登录并同步…");
+                        login=new LoginPanel(this,url,saved,secret);
+                        login.startAuto();
+                    }else{
+                        login=new LoginPanel(this,url);
+                        status.setVisibility(View.GONE);
+                        stage.addView(login,new FrameLayout.LayoutParams(MATCH,MATCH));
+                    }
+                }else useSchoolPage("请在上方校方页面完成登录或验证。");
+            });
+        }else if(!url.contains("/frontend_static/frontend/login/")){
+            stageLabel.setText("请按校方页面提示登录或验证");
+            status.setText("请在上方校方页面输入账号和密码完成登录。");
+        }else{
+            stageLabel.setText("正在连接统一身份认证…");
+        }
+    }
+    private boolean retryEntry(){
+        if(!resuming||portal==null||failed||academicRoot!=null)return false;
+        resuming=false;sessionCenter=null;timer.removeCallbacksAndMessages(null);
+        epoch++;busy=false;dashboardPolls=0;followedLink=false;
+        status.setText("正在通过校方入口检查登录状态…");
+        portal.loadUrl(usingVPN?SchoolPages.VPN:SchoolPages.DIRECT);
+        return true;
+    }
+    // Opening the app (or returning after 10 minutes) may start one sync, but only when the
+    // record asks for it and auto-login credentials are already stored on this device.
+    private void autoSync(boolean vpn){
+        if(portal!=null||disposed||shield!=null||login!=null)return;
+        if(!loginLoaded){pendingAuto=true;pendingAutoVPN=vpn;return;}
+        if(savedSecret==null||savedSecret.isEmpty())return;
+        openPortal(vpn);
+    }
+    private void openPortal(boolean vpn){
+        if(portal!=null)return;
+        if(!legacyHandled||shield!=null||disposed)return;
+        failed=false;usingVPN=vpn;followedLink=false;dashboardPolls=0;
+        allowQuick=true;schoolReady=false;autoTried=false;showManualOnLogin=false;lastCenter=null;loadLogin();
+        resuming=remembered&&sessionCenter!=null&&sessionCenter.equals(SchoolPages.center(sessionCenter))&&
+            sessionCenter.startsWith(vpn?SchoolPages.VPN:SchoolPages.DIRECT);
+        overlay=new LinearLayout(this);overlay.setBackgroundColor(Color.WHITE);overlay.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout top=line();
+        top.addView(button("关闭",false,v->closePortal()));
+        host=text("正在建立安全连接",13,INK);
+        top.addView(host,new LinearLayout.LayoutParams(0,WRAP,1));
+        top.addView(button("换入口",false,v->{boolean next=!usingVPN;closePortal();openPortal(next);}));
+        overlay.addView(top,new LinearLayout.LayoutParams(MATCH,WRAP));
+        loading=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        overlay.addView(loading,new LinearLayout.LayoutParams(MATCH,px(3)));
+        portal=createView();
+        final WebView target=portal;
+        WebSettings s=portal.getSettings();s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);
+        s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);
+        portal.setWebChromeClient(new WebChromeClient(){
+            @Override public void onPermissionRequest(PermissionRequest r){r.deny();}
+            @Override public boolean onConsoleMessage(ConsoleMessage message){return true;}
+            @Override public boolean onJsPrompt(WebView v,String url,String message,String value,JsPromptResult result){
+                result.cancel();return true;
+            }
+            @Override public void onProgressChanged(WebView v,int n){
+                if(v==portal){loading.setProgress(n);loading.setVisibility(n>=100||failed?View.INVISIBLE:View.VISIBLE);}
+            }
+        });
+        portal.setWebViewClient(new WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
+                if(trusted(r.getUrl()))return false;
+                if(r.isForMainFrame()&&v==portal)showFailure("已拦截明文或未受信任的跳转。请使用校方加密入口。");
+                return true;
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
+                return trusted(r.getUrl())?null:denied();
+            }
+            @Override public void onReceivedSslError(WebView v,SslErrorHandler h,SslError error){
+                h.cancel();
+                if(v==portal)showFailure("证书验证失败，已中止连接。请勿忽略证书警告或安装来源不明的证书。");
+            }
+            @Override public void onReceivedHttpAuthRequest(WebView v,HttpAuthHandler h,String host,String realm){h.cancel();}
+            @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon){
+                if(v!=portal)return;
+                plan.discardTimetable();
+                releaseLogin();schoolReady=false;
+                if(stageLabel!=null)stageLabel.setText("正在加载校方页面…");
+                epoch++;busy=false;timer.removeCallbacksAndMessages(null);
+                Uri u=Uri.parse(url);
+                if(!trusted(u)){v.stopLoading();showFailure("此地址不属于允许访问的学校页面。");return;}
+                if(academicRoot!=null&&!academicRoot.equals(SchoolPages.academicRoot(url)))resetBatch();
+                if(SchoolPages.dashboard(url))resuming=false;
+                if(!readable(u))status.setText(SchoolPages.dashboard(url)?NOTE_SYNC:"登录成功后自动同步。请勿向任何人转发登录链接或验证码。");
+                host.setText("HTTPS · "+u.getHost());
+                int id=epoch;
+                if(!failed)timer.postDelayed(()->{
+                    if(id==epoch&&v==portal){
+                        v.stopLoading();
+                        if(!retryEntry()&&!skipUnavailable(url))showFailure("连接校方超时，请检查网络后重试。");
+                    }
+                },30000);
+            }
+            @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError error){
+                if(!r.isForMainFrame()||v!=portal)return;
+                if(error.getErrorCode()!=ERROR_FAILED_SSL_HANDSHAKE&&retryEntry())return;
+                if(error.getErrorCode()==ERROR_TIMEOUT&&skipUnavailable(r.getUrl().toString()))return;
+                showFailure("无法与校方建立安全连接。应用不会改用明文 HTTP。");
+            }
+            @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse response){
+                if(!r.isForMainFrame()||v!=portal)return;
+                int code=response.getStatusCode();
+                if(retryEntry())return;
+                if((code==404||code==502||code==504||(plan.optional()&&(code==403||code==500)))&&skipUnavailable(r.getUrl().toString()))return;
+                showFailure(code==404?"学校返回 404。当前认证链接失效或资源不可用。":"学校返回 HTTP "+code+"，当前页面暂时不可用。");
+            }
+            @Override public void doUpdateVisitedHistory(WebView v,String url,boolean reload){
+                if(v!=portal||failed||!running||busy||v.getProgress()<100)return;
+                if(SchoolPages.readable(url)||SchoolPages.dashboard(url))schedule(160);
+            }
+            @Override public void onPageFinished(WebView v,String url){
+                if(v!=portal||failed||!running||url==null||!url.equals(v.getUrl()))return;
+                timer.removeCallbacksAndMessages(null);
+                String title=String.valueOf(v.getTitle());
+                if(title.contains("404")||title.contains("未找到相关资源")){
+                    if(!retryEntry()&&!skipUnavailable(url))showFailure("学校返回 404，请关闭后从校方入口重新进入。");return;
+                }
+                if(resuming&&!SchoolPages.readable(url)&&!SchoolPages.dashboard(url)&&!SchoolPages.passwordPage(url)){
+                    if(SchoolPages.entry(url)&&retryEntry())return;
+                    resuming=false;
+                }
+                stageReady(v,url,epoch);
+            }
+        });
+        stageLabel=text("正在打开学校入口…",13,BLUE);stageLabel.setGravity(Gravity.START);
+        stageLabel.setPadding(px(14),px(8),px(14),px(8));stageLabel.setBackgroundColor(0xffeaf3ff);
+        LinearLayout.LayoutParams guideLp=new LinearLayout.LayoutParams(MATCH,WRAP);
+        guideLp.setMargins(px(10),0,px(10),px(6));
+        overlay.addView(stageLabel,guideLp);
+        stage=new FrameLayout(this);
+        stage.addView(portal,new FrameLayout.LayoutParams(MATCH,MATCH));
+        overlay.addView(stage,new LinearLayout.LayoutParams(MATCH,0,1));
+        total=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        total.setMax(SyncQueue.ALL.size());total.setVisibility(View.GONE);
+        overlay.addView(total,new LinearLayout.LayoutParams(MATCH,px(5)));
+        status=text("",14,INK);status.setPadding(px(14),px(14),px(14),px(6));
+        overlay.addView(status,new LinearLayout.LayoutParams(MATCH,WRAP));
+        tutorialBar=line();tutorialBar.setPadding(px(10),0,px(10),px(2));
+        tutorialBar.addView(button("同步教程",false,v->showTutorial()),new LinearLayout.LayoutParams(WRAP,WRAP));
+        TextView tutorialHint=text("不会操作？点这里一步步教你",12,MUTED);tutorialHint.setGravity(Gravity.START);
+        tutorialHint.setPadding(px(8),0,0,0);
+        tutorialBar.addView(tutorialHint,new LinearLayout.LayoutParams(0,WRAP,1));
+        overlay.addView(tutorialBar,new LinearLayout.LayoutParams(MATCH,WRAP));
+        advice=text("",13,MUTED);advice.setGravity(Gravity.START);advice.setLineSpacing(px(3),1);
+        advice.setPadding(px(16),px(6),px(16),px(12));advice.setVisibility(View.GONE);
+        overlay.addView(advice,new LinearLayout.LayoutParams(MATCH,WRAP));
+        LinearLayout bottom=line();tools=bottom;
+        go=button("重试未完成项",true,v->{
+            if(portal==null||failed||academicRoot==null)return;
+            running=true;busy=false;checks=0;plan.retryMissing();tools.setVisibility(View.GONE);
+            if(advice!=null)advice.setVisibility(View.GONE);
+            proceed(plan.advance(collected));
+        });
+        bottom.addView(go,new LinearLayout.LayoutParams(0,WRAP,1));
+        bottom.addView(button("查看已获取内容",false,v->{
+            if(!collected.isEmpty())finishRead();
+            else closePortal();
+        }),new LinearLayout.LayoutParams(0,WRAP,1));
+        tools.setVisibility(View.GONE);
+        overlay.addView(bottom,new LinearLayout.LayoutParams(MATCH,WRAP));
+        failure=new LinearLayout(this);failure.setOrientation(LinearLayout.VERTICAL);
+        failure.setGravity(Gravity.CENTER);failure.setPadding(px(28),px(20),px(28),px(24));
+        failure.addView(text("暂时无法打开教务系统",21,INK));
+        reason=text("",16,MUTED);failure.addView(reason);
+        failureAdvice=text("",14,MUTED);failureAdvice.setGravity(Gravity.START);failureAdvice.setLineSpacing(px(3),1);
+        failureAdvice.setPadding(0,px(12),0,0);failure.addView(failureAdvice);
+        TextView hint=text(vpn?"WebVPN 仅供校外访问。可关闭此页，使用本人已有的表格离线导入。":"校园网或 VPN 连接正常时，学校也可能未提供 HTTPS 直连。请关闭此页，使用离线导入。",15,MUTED);
+        hint.setPadding(0,px(12),0,px(22));failure.addView(hint);
+        failure.addView(button("重新打开校方入口",true,v->restartPortal()),new LinearLayout.LayoutParams(MATCH,WRAP));
+        LinearLayout.LayoutParams margin=new LinearLayout.LayoutParams(MATCH,WRAP);margin.topMargin=px(12);
+        failure.addView(button("查看学校 VPN 指南",false,v->showGuide()),margin);
+        failure.setVisibility(View.GONE);overlay.addView(failure,new LinearLayout.LayoutParams(MATCH,0,1));
+        root.addView(overlay,new FrameLayout.LayoutParams(MATCH,MATCH));
+        resetBatch();
+        Runnable load=()->{
+            if(portal==target&&!disposed)target.loadUrl(resuming?sessionCenter:vpn?SchoolPages.VPN:SchoolPages.DIRECT);
+        };
+        if(remembered)load.run();else clearBrowser(load);
+    }
+    private void restartPortal(){
+        if(portal==null)return;
+        // Always start a new navigation. Never replay a stale redirect or a login POST.
+        closePortal();sessionCenter=null;
+        openPortal(usingVPN);
+    }
+    private String solution(String message){
+        if(message==null)message="";
+        if(message.contains("超时")||message.contains("连接")||message.contains("证书")||message.contains("404")||
+           message.contains("受信任")||message.contains("HTTP")||message.contains("明文")||message.contains("安全"))
+            return "可以这样处理：\n1. 检查手机网络，回首页重新点「同步全部」。\n2. 仍失败就点「重新打开校方入口」或「换入口」，改用另一个入口。\n3. 学校页面维护时稍后再试，也可在首页用「离线导入」先保存教务表格。";
+        if(message.contains("学生个人中心")||message.contains("未识别"))
+            return "可以这样处理：\n1. 点「重新打开校方入口」，登录后进入「教务管理系统」并打开「学生个人中心」。\n2. 自动读取只覆盖该中心及其查询页；页面改版时可能读不到。\n3. 已读到的内容可点「查看已获取内容」先保存，原记录不会被清空。";
+        if(message.contains("登录")||message.contains("验证"))
+            return "可以这样处理：\n1. 在上方校方页面按提示完成登录、验证码或二次验证。\n2. 提交后不要关闭页面，成功后会自动继续读取。\n3. 卡住时关闭本页，回首页重新点「同步全部」。";
+        return "可以这样处理：\n1. 点「重新打开校方入口」再试一次。\n2. 仍不行就点「换入口」，或回首页用「离线导入」。";
+    }
+    private void showFailure(String message){
+        plan.discardTimetable();
+        if(portal==null||failed)return;
+        releaseLogin();stage.setVisibility(View.GONE);
+        failed=true;running=false;epoch++;timer.removeCallbacksAndMessages(null);portal.stopLoading();parts=new JSONObject();collected.clear();total.setVisibility(View.GONE);
+        reason.setText(message);if(failureAdvice!=null)failureAdvice.setText(solution(message));
+        loading.setVisibility(View.INVISIBLE);portal.setVisibility(View.GONE);
+        if(advice!=null)advice.setVisibility(View.GONE);
+        status.setVisibility(View.GONE);tools.setVisibility(View.GONE);failure.setVisibility(View.VISIBLE);
+        if(tutorialBar!=null)tutorialBar.setVisibility(View.GONE);
+    }
+    private void resetBatch(){
+        timer.removeCallbacksAndMessages(null);
+        epoch++;busy=false;running=true;checks=0;academicRoot=null;lastCenter=null;
+        parts=new JSONObject();collected.clear();plan=new SyncQueue();
+        total.setProgress(0);total.setVisibility(View.GONE);tools.setVisibility(View.GONE);
+        if(advice!=null)advice.setVisibility(View.GONE);
+        status.setText(remembered?"正在复用登录状态…":"正在连接学校，认证后自动同步全部。");
+    }
+    private void schedule(long ms){
+        timer.removeCallbacksAndMessages(null);
+        timer.postDelayed(this::scan,ms);
+    }
+    private void locateEntry(String url){
+        if(!SchoolPages.dashboard(url)||followedLink||dashboardPolls>=36){
+            stageLabel.setText("请点击页面中的「教务系统」，再完成登录");
+            status.setText(NOTE_SYNC);
+            advice.setText("操作步骤：\n1. 在上方校方页面里点击「教务系统」。\n2. 按页面提示输入学号和密码登录；出现验证码时按校方要求完成。\n3. 登录成功后会自动读取，请保持页面在前台。\n4. 找不到入口时，点「换入口」或回首页重新点「同步全部」。");
+            advice.setVisibility(View.VISIBLE);return;
+        }
+        final int id=epoch;
+        busy=true;dashboardPolls++;
+        portal.evaluateJavascript(gateway,reply->{
+            if(portal==null||epoch!=id)return;
+            busy=false;
+            if(shield!=null||!url.equals(portal.getUrl()))return;
+            try{
+                Object result=new JSONTokener(reply==null?"":reply).nextValue();
+                if("card".equals(result)){
+                    followedLink=true;status.setText("正在进入教务中心…");
+                    if(stageLabel!=null)stageLabel.setText("正在进入教务中心，请稍候…");
+                    // If the click did not navigate, allow another try instead of waiting forever.
+                    timer.postDelayed(()->{
+                        if(portal==null||epoch!=id||failed)return;
+                        if(SchoolPages.dashboard(portal.getUrl())){followedLink=false;schedule(300);}
+                    },2600);
+                    return;
+                }
+                if(result instanceof String&&SchoolPages.entry((String)result)&&((String)result).startsWith(SchoolPages.VPN)){
+                    followedLink=true;
+                    status.setText("已找到教务系统，正在打开…");
+                    if(stageLabel!=null)stageLabel.setText("已找到教务系统，正在打开…");
+                    portal.loadUrl((String)result);return;
+                }
+            }catch(Exception ignored){}
+            if(dashboardPolls>=4){
+                if(stageLabel!=null)stageLabel.setText("请点击页面中的「教务系统」，再完成登录");
+                status.setText(NOTE_SYNC);
+                advice.setText("操作步骤：\n1. 在上方校方页面里点击「教务系统」。\n2. 按页面提示输入学号和密码登录；出现验证码时按校方要求完成。\n3. 登录成功后会自动读取，请保持页面在前台。\n4. 仍找不到入口时，点「换入口」或回首页用「离线导入」。");
+                advice.setVisibility(View.VISIBLE);
+            }
+            schedule(dashboardPolls<6?450:1400);
+        });
+    }
+    private void scan(){
+        if(portal==null||failed||busy||shield!=null||!running||login!=null)return;
+        String url=portal.getUrl();
+        if(url==null)return;
+        String rootUrl=SchoolPages.academicRoot(url);
+        if(academicRoot!=null&&!academicRoot.equals(rootUrl))resetBatch();
+        if(rootUrl==null){locateEntry(url);return;}
+        if(++checks>145){incomplete();return;}
+        final int id=epoch;
+        JSONObject opts=new JSONObject();
+        try{
+            opts.put("visited",new JSONArray(collected));
+            opts.put("target",plan.current());
+            opts.put("allowQuery",plan.canSubmit()&&!plan.current().isEmpty());
+            JSONObject course=parts.optJSONObject("courses");
+            if(course!=null)opts.put("term",course.optString("term",""));
+        }catch(Exception e){showFailure("无法启动同步，本机记录未改动。");return;}
+        busy=true;
+        portal.evaluateJavascript(reader+"("+opts.toString()+")",result->{
+            if(id!=epoch||portal==null)return;
+            busy=false;
+            if(shield!=null)return;
+            if(!url.equals(portal.getUrl())){schedule(150);return;}
+            try{
+                if(result==null||result.length()>1700000)throw new JSONException("size");
+                JSONObject info=new JSONObject(result);
+                if(info.optBoolean("login")){
+                    if(academicRoot!=null)resetBatch();
+                    if(retryEntry())return;
+                    status.setText("请先在上方校方页面完成登录或验证。");
+                    if(checks<75)schedule(1800);
+                    return;
+                }
+                if(!info.optBoolean("ready")&&academicRoot==null){
+                    status.setText("等待学生个人中心加载…");
+                    if(checks<12)schedule(500);
+                    else if(!retryEntry())showFailure("未找到学生个人中心，本机记录未改动。");
+                    return;
+                }
+                resuming=false;
+                if(SchoolPages.center(url)!=null)lastCenter=SchoolPages.center(url);
+                academicRoot=rootUrl;
+                JSONObject segment=info.getJSONObject("parts");
+                // The landing page may still have a filtered timetable in a visible iframe.
+                // Its first sample must not bypass the scheduled all-weeks read.
+                if(plan.current().isEmpty()){
+                    segment.remove("courses");
+                    segment.remove("calendar");
+                }
+                if("courses".equals(plan.current())){
+                    JSONObject schedule=segment.optJSONObject("courses");
+                    if(!plan.stableTimetable(schedule==null?null:schedule.toString(),android.os.SystemClock.elapsedRealtime()))segment.remove("courses");
+                }
+                for(String k:SyncQueue.ALL){
+                    if(segment.has(k)&&!segment.isNull(k)&&!collected.contains(k)){
+                        parts.put(k,segment.get(k));collected.add(k);
+                    }
+                }
+                String query=info.optString("query","");
+                proceed(plan.observed(collected,query));
+            }catch(Exception e){
+                if(academicRoot!=null&&SchoolPages.isCurrent(academicRoot,plan.current(),url))proceed(plan.advance(collected));
+                else showFailure("学校页面未识别，原记录未改动。");
+            }
+        });
+    }
+    private boolean skipUnavailable(String url){
+        if(!running||failed||!SchoolPages.isCurrent(academicRoot,plan.current(),url))return false;
+        timer.removeCallbacksAndMessages(null);epoch++;busy=false;
+        proceed(plan.advance(collected));return true;
+    }
+    private void proceed(String next){
+        if(failed||portal==null||!running)return;
+        if(SyncQueue.DONE.equals(next)){finishRead();return;}
+        if(SyncQueue.MISSING.equals(next)){
+            if(collected.contains("courses")&&collected.contains("calendar"))finishRead();else incomplete();
+            return;
+        }
+        total.setVisibility(View.VISIBLE);total.setProgress(collected.size(),true);
+        status.setText("已同步 "+collected.size()+" 项　·　正在读取"+label(plan.current()));
+        if(SyncQueue.WAIT.equals(next)){schedule(480);return;}
+        String destination=SchoolPages.route(academicRoot,next);
+        if(destination==null){showFailure("无法确认教务入口，已停止同步。");return;}
+        timer.removeCallbacksAndMessages(null);
+        final int id=++epoch;
+        portal.loadUrl(destination);
+        timer.postDelayed(()->{if(id==epoch&&portal!=null&&running)scan();},2200);
+    }
+    private void incomplete(){
+        if(academicRoot==null){showFailure("没有识别到学生个人中心，请重新登录。");return;}
+        timer.removeCallbacksAndMessages(null);epoch++;busy=false;running=false;
+        StringJoiner missing=new StringJoiner("、");
+        for(String k:SyncQueue.STEPS)if(!collected.contains(k))missing.add(label(k));
+        status.setText("核心数据 "+SyncQueue.coreCount(collected)+" / 5 · "+missing+"未完成。原记录未改动。");
+        advice.setText("可以这样处理：\n1. 点「重试未完成项」再读一次，期间保持校方页面在前台。\n2. 仍缺项多为校方页面改版或网络中断；可点「查看已获取内容」先保存已读部分。\n3. 也可关闭本页，回首页重新点「同步全部」。");
+        advice.setVisibility(View.VISIBLE);
+        tools.getChildAt(1).setVisibility(collected.isEmpty()?View.GONE:View.VISIBLE);
+        tools.setVisibility(View.VISIBLE);
+    }
+    String label(String action){
+        switch(action.replace("query-","")){
+            case "progress":return "学业进度";
+            case "curriculum":return "培养方案";
+            case "courses":return "学期课表";
+            case "calendar":return "教学周历";
+            case "grades":return "成绩、绩点与排名";
+            case "exams":return "考试安排";
+            case "certs":return "等级考试";
+            case "alerts":return "学籍预警";
+            case "recognition":return "成绩认定";
+            case "replacement":return "课程替代";
+            case "notices":return "教务公告";
+            case "messages":return "教务留言标题";
+
+            default:return "返回个人中心";
+        }
+    }
+    private void finishRead(){
+        sensitive=true;rememberSession();
+        String arg=JSONObject.quote(parts.toString()).replace("\u2028","\\u2028").replace("\u2029","\\u2029");
+        closePortal();
+        if(BASE.equals(app.getUrl()))app.evaluateJavascript("window.receiveSchool("+arg+","+(usingVPN?"true":"false")+")",null);
+    }
+    private void closePortal(){
+        plan.discardTimetable();
+        if(portal==null)return;
+        timer.removeCallbacksAndMessages(null);epoch++;running=false;busy=false;parts=new JSONObject();collected.clear();academicRoot=null;
+        ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(portal.getWindowToken(),0);
+        releaseLogin();
+        WebView old=portal;portal=null;
+        root.removeView(overlay);stage.removeView(old);stage=null;stageLabel=null;
+        tutorial=null;tutorialBar=null;tutorialTitle=null;tutorialBody=null;tutorialPrev=null;tutorialNext=null;tutorialStep=0;
+        old.stopLoading();old.clearHistory();old.clearFormData();old.clearCache(true);old.destroy();overlay=null;
+        if(!remembered){
+            forgetSession();clearBrowser(null);
+        }else{
+            CookieManager.getInstance().flush();
+            WebViewDatabase.getInstance(this).clearFormData();
+        }
+        app.requestFocus();
+    }
+    private void clearBrowser(Runnable after){
+        int generation=++browserGeneration;
+        if(legacyHandled)WebStorage.getInstance().deleteAllData();
+        else WebStorage.getInstance().getOrigins(origins->{
+            if(disposed||generation!=browserGeneration||origins==null)return;
+            for(Object key:origins.keySet()){
+                String origin=String.valueOf(key),h=Uri.parse(origin).getHost();
+                if(h!=null&&h.endsWith(".gdufe.edu.cn"))WebStorage.getInstance().deleteOrigin(origin);
+            }
+        });
+        app.clearCache(true);
+        WebViewDatabase forms=WebViewDatabase.getInstance(this);
+        forms.clearFormData();forms.clearHttpAuthUsernamePassword();forms.clearUsernamePassword();
+        CookieManager cookies=CookieManager.getInstance();
+        cookies.removeAllCookies(done->{
+            if(disposed||generation!=browserGeneration)return;
+            cookies.flush();
+            if(after!=null)after.run();
+        });
+    }
+    private void signOut(){
+        forgetSession();forgetLogin();closePortal();sensitive=false;legacyHandled=true;
+        app.clearFormData();app.clearHistory();
+        clearBrowser(()->Toast.makeText(this,"已清除本机记录和应用内登录状态",Toast.LENGTH_SHORT).show());
+    }
+    @Override public void onBackPressed(){
+        if(portal!=null){
+            if(!failed&&tutorial!=null&&tutorial.getParent()!=null&&tutorial.getVisibility()==View.VISIBLE){hideTutorial();return;}
+            if(failed){closePortal();return;}
+            closePortal();
+        }else app.evaluateJavascript("typeof localBack==='function'&&localBack()",value->{if(!"true".equals(value))moveTaskToBack(true);});
+    }
+    @Override public void onDestroy(){
+        disposed=true;savedAccount="";savedSecret="";closePortal();storage.shutdown();root.removeView(app);app.destroy();super.onDestroy();
+    }
+}

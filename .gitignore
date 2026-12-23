@@ -1,0 +1,6 @@
+.signing-local/
+build/
+*.apk
+*.p12
+*.dpapi
+
