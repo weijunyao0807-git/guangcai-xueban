@@ -2,7 +2,7 @@
 'use strict';
 const K=createKebanCore(), native=document.querySelector('meta[name=client]').content==='android';
 // 与 AndroidManifest.xml 的 versionName 保持一致（测试会校验）。
-const APP_VERSION='1.10.8';
+const APP_VERSION='1.10.9';
 const $=s=>document.querySelector(s);
 const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={
@@ -71,7 +71,7 @@ const dt=x=>x?new Date(x).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',month
 const storageKey='keban.v2';
 const hasData=data=>!!data&&data.demo!==true&&K.kinds.every(k=>Array.isArray(data[k]))&&K.kinds.some(k=>data[k].length);
 function newData(){return {grades:[],plans:[],courses:[],colorMode:'nature',unplaced:[],combine:false,start:'',term:'',campusArea:'gz',periods:[],campus:{},metrics:{},webVPN:true,autoSync:true,extra:null,history:{},source:{}};}
-let screenshot=false,updateInfo=null,updateChecking=false,updateDownload=null;
+let screenshot=false,updateInfo=null,updateChecking=false,updateDownload=null,verificationNeeded=false,updateSheetVisible=false;
 let previous=null,temporary=!native,locked=false,storageError='',oldWeb=false;
 const legacyKeys=[storageKey,storageKey+'.prev',storageKey+'.auto'];
 function vault(operation,value=null){
@@ -198,7 +198,7 @@ function top(){
  const bar=$('#bar'),keys=Object.keys(routes),cur=Math.max(0,keys.indexOf(page));
  const pill=`<i class="navPill" aria-hidden="true" style="transform:translateX(${cur*100}%)"></i>`;
  const navHtml=pill+keys.map((k,i)=>act(k,icon(routes[k][0],21)+routes[k][1],i===cur?'active':'')).join('');
- const toolsHtml=`${act('sync',icon('sync',18)+(native?'同步全部':'导入'),'primary small')}${act('mask',icon(screenshot?'hidden':'eye',20),'round maskButton',screenshot?'关闭截图脱敏':'开启截图脱敏')}${act('settings',icon('gear',22),'round','设置')}`;
+ const toolsHtml=`${act('sync',icon('sync',18)+(native?(verificationNeeded?'完成校方验证':'同步全部'):'导入'),'primary small')}${act('mask',icon(screenshot?'hidden':'eye',20),'round maskButton',screenshot?'关闭截图脱敏':'开启截图脱敏')}${act('settings',icon('gear',22),'round','设置')}`;
  const existing=bar.querySelector?bar.querySelector('nav'):null;
  if(existing&&existing.classList&&bar.querySelector('.navwrap')){
   keys.forEach((k,i)=>{
@@ -480,11 +480,13 @@ function gradesSection(){
  <select id="filter" aria-label="筛选学期"><option value="">全部学期</option>${[...new Set(db.grades.map(x=>x.term).filter(Boolean))].sort().reverse().map(t=>`<option ${filter===t?'selected':''}>${e(t)}</option>`).join('')}</select></div>
  <div id="results">${gradeList()}</div>${act('details','学分计算说明'+icon('right',14),'link calcLink')}</div></section>`;
 }
-const directNotice='密码仅提交至校方 HTTPS 登录页。默认勾选「自动登录」，账号和密码会加密保存在本机，退出登录即删除。可在登录时取消勾选。';
+const directNotice='首次可在学伴原生登录页输入账号密码并加密记住，密码仅提交至校方 HTTPS 登录页。学校要求验证时请本人完成，随后继续同步。';
 const guideUrl='https://xxb.gdufe.edu.cn/2023/0918/c11504a195544/page.htm';
 function updateShort(){
  const d=updateDownload;
  if(d&&d.state==='downloading')return d.progress>0?'正在应用内下载 '+d.progress+'%…':'正在应用内下载安装包…';
+ if(d&&d.state==='paused')return '下载已暂停 '+d.progress+'%';
+ if(d&&d.state==='pausing')return '正在暂停…';
  if(d&&d.state==='permission')return '请在系统设置中允许「广财学伴」安装未知应用';
  if(d&&d.state==='ready')return '安装包已下载并通过校验，点按即可安装';
  if(d&&d.state==='error')return d.message;
@@ -493,6 +495,8 @@ function updateShort(){
 function updateButton(){
  const d=updateDownload;
  if(d&&d.state==='downloading')return d.progress>0?'下载中 '+d.progress+'%':'下载中…';
+ if(d&&d.state==='paused')return '继续下载';
+ if(d&&d.state==='pausing')return '正在暂停…';
  if(d&&d.state==='permission')return '继续安装';
  if(d&&d.state==='ready')return '安装更新';
  if(d&&d.state==='error')return '重试';
@@ -500,8 +504,10 @@ function updateButton(){
 }
 function updateSheetHint(){
  const d=updateDownload;
- if(!d)return '点按「去更新」会在应用内下载安装包并自动打开系统安装界面，不跳转浏览器；新版与当前版本签名一致，覆盖安装即可，本机记录会保留。';
- if(d.state==='downloading')return d.progress>0?('正在应用内下载安装包 '+d.progress+'%，完成后会自动打开系统安装界面。'):'正在应用内下载安装包，完成后会自动打开系统安装界面。';
+ if(!d)return '点按「去更新」会在后台下载安装包。退出应用也会继续，可在弹窗或系统通知中暂停；下载完成后点安装，覆盖安装即可，本机记录会保留。';
+ if(d.state==='downloading')return '正在应用内下载安装包 '+d.progress+'%，关闭弹窗或退出应用也会继续下载。';
+ if(d.state==='paused')return '下载已暂停 '+d.progress+'%，点继续下载恢复。';
+ if(d.state==='pausing')return '正在暂停，请稍候。';
  if(d.state==='permission')return '请在系统设置中允许「广财学伴」安装未知应用，返回后会自动继续安装。';
  if(d.state==='ready')return '安装包已下载并通过签名校验，点按「安装更新」打开系统安装界面；覆盖安装即可，本机记录会保留。';
  return (d.message||'下载失败，请检查网络后重试')+'。';
@@ -510,6 +516,8 @@ function refreshUpdateUI(){
  const b=document.querySelector('.updateBanner');
  if(b){const note=b.querySelector('.updateNote'),btn=b.querySelector('[data-a="update"]');if(note)note.textContent=updateShort();if(btn)btn.textContent=updateButton();}
  const h=$('#updateHint');if(h)h.textContent=updateSheetHint();
+ const progress=$('#updateProgress');if(progress)progress.value=updateDownload?.progress||0;
+ const action=$('#updateAction');if(action){action.textContent=updateDownload?.state==='downloading'?'暂停下载':updateButton();action.disabled=updateDownload?.state==='pausing';}
 }
 function updateBanner(){
  if(!updateInfo)return '';
@@ -517,7 +525,8 @@ function updateBanner(){
 }
 function updateSheet(){
  if(!updateInfo)return;
- sheet('发现新版本',`<p>当前版本 ${e(APP_VERSION)}，最新版本 ${e(updateInfo.version)}。</p>${updateInfo.notes?`<div class="updateNotes">${e(updateInfo.notes)}</div>`:''}<p class="hint" id="updateHint">${e(updateSheetHint())}</p>${act('update',e(updateButton()),'primary wide')}${act('close','稍后再说','link wide')}`);
+ sheet('发现新版本',`<p>当前版本 ${e(APP_VERSION)}，最新版本 ${e(updateInfo.version)}。</p>${updateInfo.notes?`<div class="updateNotes">${e(updateInfo.notes)}</div>`:''}<p class="hint" id="updateHint">${e(updateSheetHint())}</p><progress id="updateProgress" max="100" value="${updateDownload?.progress||0}" style="width:100%" aria-label="下载进度"></progress><button type="button" id="updateAction" data-a="update" class="primary wide" ${updateDownload?.state==='pausing'?'disabled':''}>${e(updateDownload?.state==='downloading'?'暂停下载':updateButton())}</button>${act('close','关闭弹窗，后台继续','link wide')}`);
+ updateSheetVisible=true;
 }
 function checkUpdate(manual=false){
  if(!native)return;
@@ -558,12 +567,15 @@ function applyDownload(info){
   const progress=Math.max(0,Math.min(100,parseInt(info.progress,10)||0));
   updateDownload={state,progress};
   if(prev!=='downloading')toast('正在应用内下载安装包…');
+ }else if(state==='paused'||state==='pausing'){
+  updateDownload={state,progress:Math.max(0,Math.min(99,parseInt(info.progress,10)||0))};
+  if(state==='paused'&&prev!=='paused')toast('下载已暂停，点继续可恢复');
  }else if(state==='permission'){
   updateDownload={state,progress:100};
   if(prev!=='permission')toast('请在系统设置中允许「广财学伴」安装未知应用，返回后自动继续');
  }else if(state==='ready'){
   updateDownload={state,progress:100};
-  if(prev!=='permission'&&prev!=='ready')toast('下载完成，正在打开系统安装界面…');
+  if(prev!=='permission'&&prev!=='ready')toast('下载完成，点安装更新继续');
  }else if(state==='error'){
   const message=typeof info.message==='string'&&info.message?info.message:'下载失败，请检查网络后重试';
   updateDownload={state,progress:0,message};
@@ -572,6 +584,9 @@ function applyDownload(info){
  refreshUpdateUI();
 }
 window.__kebanDownload=applyDownload;
+window.__kebanShowUpdate=()=>{if(native&&updateInfo)updateSheet();};
+window.__kebanEnableAutoSync=()=>{if(native&&!db.autoSync)write({...db,autoSync:true},"已开启自动同步",false);};
+window.__kebanVerificationRequired=needed=>{verificationNeeded=needed===true;if(verificationNeeded)toast('校方需要本人验证，点「完成校方验证」继续同步');if(hasData(db))top();};
 
 function welcome(){
  return `<section class="welcome" aria-label="广财学伴">
@@ -603,6 +618,7 @@ function render(animate=true){
 }
 function go(where){dialog.close();if(where==='grades')where='progress';page=where;if(page==='home')chosen=K.today();if(page==='table'){viewWeek=todayWeek();courseKw='';}if(page==='progress'){kw=filter='';}render();window.scrollTo(0,0);}
 function sheet(label,content,allowsSync=false){
+ updateSheetVisible=false;
  sheetAllowsSync=allowsSync;
  dialog.innerHTML=`<div class="sheetHead"><h2 id="sheetTitle">${e(label)}</h2>${act('close',icon('close',18),'round','关闭')}</div><div class="sheetBody">${content}</div>`;
  if(!dialog.open)dialog.showModal();dialog.querySelector('.sheetBody').scrollTop=0;
@@ -655,7 +671,8 @@ function edit(kind,i=-1){
 
 function settings(){
  sheet('设置',`<div class="settings">
- ${simpleRow('sync',native?'同步全部':'导入数据',native?'自动查询五项记录 · '+(db.webVPN?'学校 WebVPN':'校园网 HTTPS'):'粘贴教务表格')}
+ ${simpleRow('sync',native?(verificationNeeded?'完成校方验证':'同步全部'):'导入数据',native?'自动查询五项记录 · '+(db.webVPN?'学校 WebVPN':'校园网 HTTPS'):'粘贴教务表格')}
+ ${native?simpleRow('loginSetup','自动登录账号','记住学号和密码 · 仅在本机加密保存'):''}
  ${native?simpleRow('autoSync','打开应用自动同步',db.autoSync?'已开启 · 打开应用或切回前台时自动登录并同步':'已关闭 · 打开应用不联网，需手点同步',db.autoSync?'开':'关'):''}
  ${native?simpleRow('checkupdate','检查更新','当前版本 '+APP_VERSION+' · 联网时自动检查',updateInfo?('发现 '+updateInfo.version):(updateChecking?'正在检查…':'')):''}
  ${native?simpleRow(db.webVPN?'secure':'web','切换入口并同步',db.webVPN?'使用校园网或 VPN 客户端直连':'使用学校 WebVPN')+simpleRow('offline','离线导入','粘贴表格或逐条补录'):''}
@@ -843,9 +860,17 @@ case 'weeks':sheet('选择教学周','<div class="weeks">'+Array.from({length:te
  case 'editcourse':case 'addcourse':edit('courses',key==null?-1:i);break;
  case 'check':go('progress');const gs=$('#gradesSection');if(gs&&gs.scrollIntoView)gs.scrollIntoView({block:'start'});break;
  case 'resetFilter':go('progress');break;
- case 'sync':if(native)launchSync(db.webVPN);else offline();break;
+ case 'sync':if(native){if(verificationNeeded){cmd('verify-login');break;}launchSync(db.webVPN);}else offline();break;
  case 'checkupdate':checkUpdate(true);break;
- case 'update':if(updateDownload&&updateDownload.state==='downloading')break;dialog.close();cmd('update');break;
+ case 'update':
+  if(updateDownload?.state==='pausing')break;
+  if(updateDownload?.state==='downloading'){
+   if(dialog.open&&updateSheetVisible)cmd('update-pause');else updateSheet();
+   break;
+  }
+  updateSheet();cmd('update');break;
+ case 'loginSetup':dialog.close();cmd('login-setup');break;
+ case 'verifyLogin':dialog.close();cmd('verify-login');break;
  case 'autoSync':write({...db,autoSync:!db.autoSync},db.autoSync?'已关闭打开应用自动同步':'已开启，下次打开应用会自动登录并同步');break;
  case 'scrollGrades':{const gs=$('#gradesSection');if(gs&&gs.scrollIntoView)gs.scrollIntoView({behavior:'smooth',block:'start'});break;}
  case 'settings':settings();break;

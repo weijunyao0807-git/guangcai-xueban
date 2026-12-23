@@ -158,7 +158,7 @@ final class LoginPanel extends ScrollView {
                             }catch(RuntimeException ex){manual("登录未完成，请在校方页面确认。");}
                             finally{erase();}
                         }else if(sent&&"challenge".equals(data)){owner.showManualOnLogin=false;manual("请在校方页面完成验证码，学伴将继续同步。");}
-                        else if(sent&&"submitted".equals(data)){owner.showManualOnLogin=true;manual("已提交一次。如需验证，请按校方提示操作。");}
+                        else if(sent&&"submitted".equals(data)){owner.loginSubmitted(LoginPanel.this);}
                         else manual("页面已变化，请在校方页面确认。");
                     }
                 });

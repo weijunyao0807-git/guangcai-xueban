@@ -75,6 +75,14 @@ public final class SecurityChecks {
             return;
         }
         academicMigration();
+        check(DownloadRange.total("bytes 100-499/500",100,400,1000)==500);
+        check(DownloadRange.percent(50,100)==50&&DownloadRange.percent(100,100)==99);
+        check(DownloadRange.strongETag("\"test\"")&&!DownloadRange.strongETag("W/\"weak\""));
+        for(String malformed:new String[]{"bytes 0-499/500","bytes 100-500/500","bytes 100-499/*","bytes 100-499/1001"}){
+            try{DownloadRange.total(malformed,100,400,1000);throw new AssertionError("unsafe range accepted");}
+            catch(java.io.IOException expected){}
+        }
+        System.out.println("PASS: download range validation and progress");
         KeyGenerator k=KeyGenerator.getInstance("AES");
         k.init(256);
         SecretKey key=k.generateKey();

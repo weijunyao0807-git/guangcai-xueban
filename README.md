@@ -1,6 +1,12 @@
-# 广财学伴 1.10.8 源码
+# 广财学伴 1.10.9 源码
 
 客户端是无框架的本地网页和一个原生 Android Activity。viewer/dist 用于安卓包和单文件预览。手机端使用独立的静态源文件，在线预览未随本版变更。reader.js 只在应用内匹配到的教务查询页面运行。gateway.js 仅在学校 WebVPN 资源首页查找可见的教务入口。纯网页没有学校登录和自动读取能力。
+
+## 1.10.9 后台下载与自动登录
+
+- 应用内更新由独立的前台下载服务完成，关闭进度弹窗、返回桌面或从最近任务移除应用均不主动取消；应用内弹窗和系统通知提供暂停、继续及安装入口。下载中断后按 HTTP Range 与强 ETag 校验进行续传；服务器不支持续传时重新下载。保留签名、包名、新版本和大小校验。Android 强制停止、系统下载时限及清除缓存仍会中断。
+- 加入独立原生「登录并同步」页和设置中的「自动登录账号」。首次输入经确认后由系统密钥库加密保存，后续优先复用校方会话，并仅在校方获准的 HTTPS 表单自动填入和提交一次。修复后台登录提交后错误中止的问题。
+- 遇到校方人机验证或二次验证时，不尝试绕过；保留当前校方页面，在应用中显示「完成校方验证」，本人完成后继续同步，不需重新输入账号密码。无法验证真实学校会话时以校方页面为准。
 
 ## 1.10.8 课程时间和学业记录保存
 
@@ -50,7 +56,7 @@
 
 - 设置中「检查更新」显示当前版本并可立即检查；发现新版本后，首页/欢迎页的更新横幅会一直显示到升级完成或应用重启（自动检查当前为 10 分钟间隔，手动检查可立即刷新）。
 
-应用在原生层检查更新，前端页面不直接联网（CSP 保持 connect-src none）。MainActivity 在启动、切回前台和网络恢复时，通过前端发出的内部指令向 GitHub Releases 最新版接口请求公开版本信息，每 10 分钟最多自动检查一次，安装或升级后的首次启动立即检查（1.10.1 起支持，1.10.3 起缩短间隔并记录已检查版本）；请求只带固定 User-Agent，不携带 Cookie、账号、学号或学业数据。发现 tag 的语义版本高于当前安装包的 versionName，且 Release 中存在以固定仓库 releases/download 前缀开头、以 .apk 结尾的附件时，在首页或欢迎页显示「发现新版本」横幅，点「去更新」由原生在应用内下载安装包并打开系统安装界面（1.10.1 至 1.10.4 曾用系统浏览器打开下载地址；1.10.5 起改为应用内下载）；设置中「检查更新」显示当前版本并可手动立即检查，手动检查失败会给出网络提示，自动检查失败保持静默。更新包沿用同一签名密钥，覆盖安装保留本机记录。发布新版本时请同步递增 AndroidManifest.xml 的 versionCode / versionName、app.js 的 APP_VERSION，并创建 tag 如 v1.10.5 与同名 Release，附件命名为 guangcai-xueban-<版本>.apk。
+应用在原生层检查更新，前端页面不直接联网（CSP 保持 connect-src none）。MainActivity 在启动、切回前台和网络恢复时，通过前端发出的内部指令向 GitHub Releases 最新版接口请求公开版本信息，每 10 分钟最多自动检查一次，安装或升级后的首次启动立即检查（1.10.1 起支持，1.10.3 起缩短间隔并记录已检查版本）；请求只带固定 User-Agent，不携带 Cookie、账号、学号或学业数据。发现 tag 的语义版本高于当前安装包的 versionName，且 Release 中存在本仓库 releases/download 下的 APK 附件时，在首页或欢迎页显示「发现新版本」横幅。1.10.9 起点「去更新」启动后台下载服务并显示进度弹窗，完成后由用户点安装；1.10.5–1.10.8 曾在当前应用中下载并自动打开安装界面；设置中「检查更新」显示当前版本并可手动立即检查，手动检查失败会给出网络提示，自动检查失败保持静默。更新包沿用同一签名密钥，覆盖安装保留本机记录。发布新版本时请同步递增 AndroidManifest.xml 的 versionCode / versionName、app.js 的 APP_VERSION，并创建 tag 如 v1.10.5 与同名 Release，附件命名为 guangcai-xueban-<版本>.apk。
 
 ## 1.10.0 课表与界面
 
@@ -72,7 +78,7 @@ node offline.cjs
 测试使用虚构数据与内存中的表格替身，覆盖学分计算、主修课和培养方案对照、成绩、周次、五页查询顺序、错误记录、保存与撤销。不能代替真机测试。无需在源代码里填写学校账号。使用 JDK 17 可执行独立检查。
 
 ```powershell
-javac -encoding UTF-8 -d checks src/RecordCipher.java src/AcademicRecords.java src/SchoolPages.java src/SyncQueue.java tests/SecurityChecks.java
+javac -encoding UTF-8 -d checks src/RecordCipher.java src/AcademicRecords.java src/DownloadRange.java src/SchoolPages.java src/SyncQueue.java tests/SecurityChecks.java
 java -cp checks school.local.keban.SecurityChecks
 ```
 
@@ -132,7 +138,7 @@ WebVPN 资源首页出现唯一且符合规则的教务系统链接时自动打�
 
 ```powershell
 New-Item -ItemType Directory -Force -Path './security-test-out' | Out-Null
-javac -encoding UTF-8 -d ./security-test-out src/RecordCipher.java src/AcademicRecords.java src/SchoolPages.java src/SyncQueue.java tests/SecurityChecks.java
+javac -encoding UTF-8 -d ./security-test-out src/RecordCipher.java src/AcademicRecords.java src/DownloadRange.java src/SchoolPages.java src/SyncQueue.java tests/SecurityChecks.java
 java -cp ./security-test-out school.local.keban.SecurityChecks
 ```
 

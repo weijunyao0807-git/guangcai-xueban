@@ -326,7 +326,7 @@ test('应用版本与 AndroidManifest 一致，更新附件只允许本仓库 re
  const xml=fs.readFileSync(path.join(__dirname,'../../AndroidManifest.xml'),'utf8');
  const java=fs.readFileSync(path.join(__dirname,'../../src/MainActivity.java'),'utf8');
  const name=xml.match(/android:versionName="([^"]+)"/)[1];
- assert.equal(name,'1.10.8');assert.match(xml,/android:versionCode="36"/);
+ assert.equal(name,'1.10.9');assert.match(xml,/android:versionCode="37"/);
  assert.ok(js.includes("const APP_VERSION='"+name+"'"));
  assert.match(java,/UPDATE_REPO="weijunyao0807-git\/guangcai-xueban"/);
  assert.ok(java.includes('UPDATE_API="https://api.github.com/repos/"+UPDATE_REPO+"/releases/latest"'));
@@ -343,7 +343,7 @@ test('应用版本与 AndroidManifest 一致，更新附件只允许本仓库 re
  assert.match(java,/private void checkUpdate\(boolean manual\)/);
  assert.match(java,/private void openUpdate\(\)/);
  assert.match(java,/Intent\.ACTION_VIEW/);
- assert.ok(java.includes('downloadUpdate(url)'));
+ assert.ok(java.includes('UpdateDownloadService.start(this,url)'));
  assert.ok(java.includes('window.__kebanDownload&&window.__kebanDownload('));
  assert.ok(java.includes('new Intent(Intent.ACTION_VIEW,apk)'));
  assert.ok(!java.includes('new Intent(Intent.ACTION_VIEW,Uri.parse(url))'));
@@ -392,10 +392,10 @@ test('应用内下载更新不跳浏览器，横幅与更新弹层显示进度�
 });
 test('设置中可手动检查更新：失败提示、已是最新与更新说明弹层',()=>{
  const p=context({encrypted:JSON.stringify({courses:[],grades:[],plans:[{name:'总学分',need:90,done:20}],autoSync:false})});
- p.click('settings');assert.match(p.sheet(),/检查更新/);assert.match(p.sheet(),/当前版本 1\.10\.8/);
+ p.click('settings');assert.match(p.sheet(),/检查更新/);assert.match(p.sheet(),/当前版本 1\.10\.9/);
  p.click('checkupdate');assert.equal(p.ctx.location.href,'https://keban.invalid/cmd/check-update');assert.match(p.el('#flash').textContent,/正在检查更新/);
  p.ctx.window.__kebanUpdate({error:'network',manual:true});assert.match(p.el('#flash').textContent,/检查更新失败/);
- p.click('checkupdate');p.ctx.window.__kebanUpdate({ok:true,manual:true});assert.match(p.el('#flash').textContent,/已是最新版本 1\.10\.8/);
+ p.click('checkupdate');p.ctx.window.__kebanUpdate({ok:true,manual:true});assert.match(p.el('#flash').textContent,/已是最新版本 1\.10\.9/);
  p.click('checkupdate');p.ctx.window.__kebanUpdate({ok:true,manual:true,version:'v1.10.2',notes:'第一行\n第二行 <script>bad</script>'});
  assert.match(p.sheet(),/发现新版本/);assert.match(p.sheet(),/v1\.10\.2/);assert.match(p.sheet(),/第一行/);assert.doesNotMatch(p.sheet(),/<script>bad/);
  assert.match(p.sheet(),/data-a="update"/);assert.match(p.sheet(),/覆盖安装/);
@@ -429,7 +429,7 @@ test('检查更新无新版本时清除过期提示，新版本缺少附件时�
  assert.doesNotMatch(p.html(),/发现新版本/);
  p.ctx.window.__kebanUpdate({ok:true,manual:false,version:'v1.11.0'});
  p.click('settings');p.ctx.window.__kebanUpdate({ok:true,manual:true});
- assert.match(p.el('#flash').textContent,/已是最新版本 1\.10\.8/);assert.doesNotMatch(p.sheet(),/发现新版本/);
+ assert.match(p.el('#flash').textContent,/已是最新版本 1\.10\.9/);assert.doesNotMatch(p.sheet(),/发现新版本/);
  p.click('checkupdate');p.ctx.window.__kebanUpdate({error:'asset',manual:true});
  assert.match(p.el('#flash').textContent,/安装包尚未上传/);
 });
@@ -446,11 +446,11 @@ test('自动同步在后台隐藏执行，不跳转登录页；失败时退出�
  assert.match(java,/private void openPortal\(boolean vpn,boolean hidden\)/);
  assert.match(java,/root\.addView\(overlay,0,new FrameLayout\.LayoutParams\(MATCH,MATCH\)\)/);
  assert.match(java,/hiddenSync=hidden/);
- assert.match(java,/if\(hiddenSync\)\{abortHidden\("自动同步需要校方验证/);
+ assert.match(java,/if\(hiddenSync\)\{requireVerification\(message\)/);
  assert.ok(java.includes('window.receiveSchool("+arg+","+(usingVPN?"true":"false")+","+(wasHidden?"true":"false")+")'));
  assert.match(java,/portal!=null&&!hiddenSync/);
  const js=fs.readFileSync(path.join(__dirname,'../dist/app.js'),'utf8');
- assert.ok(java.includes('if(portal!=null){\n            if(hiddenSync&&!hidden)closePortal();else return;'));
+ assert.match(java,/if\(hiddenSync&&!hidden&&verificationPending\)\{revealVerification\(\);return;\}/);assert.ok(java.includes('if(hiddenSync&&!hidden)closePortal();else return;'));
  assert.match(js,/window\.__kebanResume=\(\)=>autoSync\(\)/);
  assert.match(js,/applyInfo\(info,false,true\)/);
  assert.match(js,/window\.receiveSchool=function\(payload,webVPN=true,hidden=false\)/);
@@ -565,4 +565,39 @@ test('全新安装首次同步课表即显示带钟点的广州作息，不需�
  assert.equal(p.state().campusArea,'gz');assert.equal(p.state().periods.length,0);
  const reopened=context({encrypted:JSON.stringify(p.state())});
  reopened.click('table');assert.match(reopened.html(),/广州校区/);assert.match(reopened.html(),/08:00/);
+});
+
+test('更新点击即弹出进度，关闭弹窗不暂停；再次打开可手动暂停及恢复',()=>{
+ const p=context({encrypted:JSON.stringify({courses:[],grades:[],plans:[{name:'总学分',need:2,done:1}],autoSync:false})});
+ p.ctx.window.__kebanUpdate({ok:true,manual:false,version:'v1.11.0',url:'https://github.com/weijunyao0807-git/guangcai-xueban/releases/download/v1.11.0/guangcai-xueban-1.11.0.apk'});
+ p.click('update');assert.equal(p.ctx.location.href,'https://keban.invalid/cmd/update');assert.equal(p.el('#sheet').open,true);
+ p.ctx.window.__kebanDownload({state:'downloading',progress:47});
+ assert.equal(p.el('#updateProgress').value,47);assert.equal(p.el('#updateAction').textContent,'暂停下载');
+ p.ctx.location.href='';p.click('close');assert.equal(p.ctx.location.href,'');
+ p.click('update');assert.equal(p.ctx.location.href,'');assert.equal(p.el('#sheet').open,true);
+ p.click('update');assert.equal(p.ctx.location.href,'https://keban.invalid/cmd/update-pause');
+ p.ctx.window.__kebanDownload({state:'pausing',progress:47});assert.equal(p.el('#updateAction').disabled,true);
+ p.ctx.window.__kebanDownload({state:'paused',progress:47});assert.equal(p.el('#updateAction').textContent,'继续下载');
+ p.click('update');assert.equal(p.ctx.location.href,'https://keban.invalid/cmd/update');
+ p.ctx.window.__kebanDownload({state:'ready',progress:100});assert.equal(p.el('#updateAction').textContent,'安装更新');
+});
+test('后台服务独立于 Activity，签名和版本校验、存储私有、支持暂停和范围续传',()=>{
+ const fs=require('node:fs'),path=require('node:path'),root=path.join(__dirname,'../..');
+ const svc=fs.readFileSync(path.join(root,'src/UpdateDownloadService.java'),'utf8'),xml=fs.readFileSync(path.join(root,'AndroidManifest.xml'),'utf8');
+ assert.match(xml,/android:foregroundServiceType="dataSync" android:stopWithTask="false"/);
+ assert.match(xml,/FOREGROUND_SERVICE_DATA_SYNC/);assert.match(svc,/startForeground\(NOTIFY_ID/);
+ assert.match(svc,/START_STICKY/);assert.match(svc,/onTimeout\(int startId,int fgsType\)/);
+ assert.match(svc,/setRequestProperty\("Range","bytes="\+from\+"-"\)/);assert.match(svc,/If-Range/);
+ assert.match(svc,/getLongVersionCode\(\)<=b.getLongVersionCode\(\)/);
+ assert.match(svc,/getApkContentsSigners\(\)/);assert.match(svc,/getCacheDir\(\)/);
+ assert.match(svc,/PendingIntent.getForegroundService/);
+});
+test('自动登录独立设置入口，保留校方验证页面继续同步',()=>{
+ const p=context({encrypted:JSON.stringify({courses:[],grades:[],plans:[{name:'总学分',need:2,done:1}],autoSync:false})});
+ p.click('settings');assert.match(p.sheet(),/自动登录账号/);
+ p.click('loginSetup');assert.equal(p.ctx.location.href,'https://keban.invalid/cmd/login-setup');
+ p.ctx.window.__kebanVerificationRequired(true);assert.match(p.el('#bar').innerHTML,/完成校方验证/);
+ p.click('sync');assert.equal(p.ctx.location.href,'https://keban.invalid/cmd/verify-login');
+ p.ctx.window.__kebanVerificationRequired(false);
+ assert.doesNotMatch(p.el('#bar').innerHTML,/完成校方验证/);
 });

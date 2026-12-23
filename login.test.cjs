@@ -86,3 +86,15 @@ test('快捷登录代码不向页面广播输入、不把密码拼进脚本，�
  assert.match(activity,/notify|UPDATE_API/);
  assert.doesNotMatch(viewer,/fetch\(|XMLHttpRequest/);
 });
+
+test('已提交登录不关闭后台 WebView，保留当前认证步骤且不重复发送凭据',()=>{
+ const fs=require('node:fs'),path=require('node:path'),java=f=>fs.readFileSync(path.join(__dirname,'src',f+'.java'),'utf8');
+ const panel=java('LoginPanel'),a=java('MainActivity'),setup=java('CredentialSetup');
+ assert.match(panel,/sent&&"submitted".equals\(data\)\)\{owner.loginSubmitted\(LoginPanel.this\)/);
+ assert.match(a,/void loginSubmitted\(LoginPanel panel\)/);
+ assert.match(a,/if\(hiddenSync\)requireVerification\(/);
+ assert.match(a,/root.bringChildToFront\(overlay\)/);
+ assert.match(a,/credentialVault.save\(payload\);[\s\S]*payload.equals\(credentialVault.load\(\)\)/);
+ assert.match(setup,/WindowManager.LayoutParams.FLAG_SECURE/);
+ assert.doesNotMatch(setup,/getSharedPreferences|evaluateJavascript|postWebMessage|Log\./);
+});

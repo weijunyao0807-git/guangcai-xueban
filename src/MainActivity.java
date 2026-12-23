@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -38,7 +39,6 @@ public final class MainActivity extends Activity {
     static final String UPDATE_DOWNLOAD="https://github.com/"+UPDATE_REPO+"/releases/download/";
     static final long UPDATE_INTERVAL=10*60*1000L;
     static final long UPDATE_RETRY=5*60*1000L;
-    static final long UPDATE_MAX_SIZE=30L*1024*1024;
     static final String UPDATE_FILE="update.apk";
     static final int MATCH=-1, WRAP=-2, BLUE=0xff0675ef, INK=0xff1a2942, MUTED=0xff55657c;
     final Handler timer=new Handler(Looper.getMainLooper());
@@ -81,13 +81,18 @@ public final class MainActivity extends Activity {
     boolean resuming,hiddenSync;
     volatile boolean updateBusy,updateManualAfter,viewerReady;
     volatile String updateUrl,pendingUpdate;
-    volatile boolean updateDownloading;
-    volatile int updateProgress;
+    boolean resumed,verificationPending,showUpdateAfterLookup;
+    android.app.AlertDialog credentialDialog;
+    final android.content.SharedPreferences.OnSharedPreferenceChangeListener downloadListener=(prefs,key)->{
+        if("state".equals(key)||"progress".equals(key)||"message".equals(key))refreshDownload();
+    };
     boolean awaitingInstall;
     private static final String SESSION="session-v15";
     int px(int dp){return Math.round(getResources().getDisplayMetrics().density*dp);}
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
+        UpdateDownloadService.cleanOld(this);
+        UpdateDownloadService.prefs(this).registerOnSharedPreferenceChangeListener(downloadListener);
         // Screenshots reflect the masked on-screen UI. Keep app-switcher previews private.
         if(Build.VERSION.SDK_INT>=33)setRecentsScreenshotEnabled(false);
         WebView.setWebContentsDebuggingEnabled(false);
@@ -112,7 +117,7 @@ public final class MainActivity extends Activity {
         app.setWebChromeClient(new WebChromeClient(){
             @Override public boolean onJsPrompt(WebView v,String url,String message,String value,JsPromptResult answer){
                 if(disposed||v!=app||!BASE.equals(v.getUrl())||!(BASE.equals(url)||BASE.equals(url+"/"))
-                    ||!"keban.vault".equals(message)||portal!=null||shield!=null){
+                    ||!"keban.vault".equals(message)||(portal!=null&&!hiddenSync)||shield!=null){
                     answer.cancel();return true;
                 }
                 handleStore(value,answer);
@@ -123,7 +128,7 @@ public final class MainActivity extends Activity {
         app.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r){
                 String u=r.getUrl().toString();
-                if(!disposed&&portal==null&&shield==null&&r.isForMainFrame()&&u.startsWith(BASE+"cmd/")&&view==app&&BASE.equals(app.getUrl())){
+                if(!disposed&&(portal==null||hiddenSync)&&shield==null&&r.isForMainFrame()&&u.startsWith(BASE+"cmd/")&&view==app&&BASE.equals(app.getUrl())){
                     String cmd=u.substring((BASE+"cmd/").length());
                     if("logout".equals(cmd))signOut();
                     else if("forget-login".equals(cmd)){
@@ -133,7 +138,10 @@ public final class MainActivity extends Activity {
                     else if("check-update".equals(cmd))checkUpdate(true);
                     else if("update-auto".equals(cmd))checkUpdate(false);
                     else if("update".equals(cmd))openUpdate();
-                    else if(("web-auto".equals(cmd)||"direct-auto".equals(cmd))&&legacyHandled)openPortal(cmd.startsWith("web-"));
+                    else if("update-pause".equals(cmd))UpdateDownloadService.pause(MainActivity.this);
+                    else if("login-setup".equals(cmd))showCredentialSetup(true);
+                    else if("verify-login".equals(cmd))revealVerification();
+                    else if(("web-auto".equals(cmd)||"direct-auto".equals(cmd))&&legacyHandled)manualSync(cmd.startsWith("web-"));
                     else if(("auto-web".equals(cmd)||"auto-direct".equals(cmd))&&legacyHandled)autoSync(cmd.startsWith("auto-web"));
                 }
                 return true;
@@ -209,7 +217,7 @@ public final class MainActivity extends Activity {
                 if(!remembered)WebStorage.getInstance().deleteAllData();
                 viewerReady=true;
                 answer.confirm("ok");
-                if(pendingUpdate!=null&&app!=null)app.post(this::flushUpdate);
+                if(app!=null)app.post(()->{flushUpdate();refreshDownload();});
                 return;
             }
             boolean read="read".equals(operation),wipe="wipe".equals(operation);
@@ -238,22 +246,33 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();
+        resumed=true;
+        if(getIntent()!=null&&getIntent().getBooleanExtra("showUpdateSheet",false)){showUpdateAfterLookup=true;getIntent().removeExtra("showUpdateSheet");}
+        UpdateDownloadService.cleanOld(this);
+        android.content.SharedPreferences savedDownload=UpdateDownloadService.prefs(this);
+        if("downloading".equals(savedDownload.getString("state",""))&&!UpdateDownloadService.active&&
+           UpdateDownloadService.validUrl(savedDownload.getString("url",""))){
+            try{UpdateDownloadService.start(this,savedDownload.getString("url",""));}catch(Exception ignored){}
+        }
+        refreshDownload();
         // Returning from the "install unknown apps" setting continues installing the already verified package.
         if(!disposed&&awaitingInstall){
             awaitingInstall=false;
             java.io.File file=updateFile();
             boolean allowed=Build.VERSION.SDK_INT<26||getPackageManager().canRequestPackageInstalls();
             if(allowed&&file.isFile()&&file.length()>200000&&sameSigner(file.getAbsolutePath()))installUpdate(file);
-            else if(!allowed&&!updateDownloading)pushDownload("permission",100,"");
+            else if(!allowed)pushDownload("permission",100,"");
         }
         // WebView may not dispatch visibilitychange when returning to the app; let the viewer run its throttled auto sync check.
         if(!disposed&&app!=null)app.evaluateJavascript("window.__kebanResume&&window.__kebanResume()",null);
         // Public GitHub release lookup; opened app, returned to foreground or network restored. Never waits for school login.
         if(!disposed)checkUpdate(false);
     }
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);}
     @Override protected void onStop(){
         // 离开应用时只清理未提交的快捷登录输入，不再用密码或指纹重新锁定应用。
-        if(login!=null)login.onBackground();
+        resumed=false;
+        if(login!=null&&!hiddenSync)login.onBackground();
         super.onStop();
     }
     private void showGuide(){
@@ -398,6 +417,8 @@ public final class MainActivity extends Activity {
         pendingUpdate=null;
         String safe=payload.replace("\u2028","\\u2028").replace("\u2029","\\u2029");
         app.evaluateJavascript("window.__kebanUpdate&&window.__kebanUpdate("+safe+")",null);
+        refreshDownload();
+        if(showUpdateAfterLookup){showUpdateAfterLookup=false;app.evaluateJavascript("window.__kebanShowUpdate&&window.__kebanShowUpdate()",null);}
     }
     private void flushUpdate(){
         String payload=pendingUpdate;
@@ -413,93 +434,39 @@ public final class MainActivity extends Activity {
             app.evaluateJavascript("window.__kebanDownload&&window.__kebanDownload("+safe+")",null);
         }catch(Exception ignored){}
     }
-    private static byte[] signerDigest(android.content.pm.Signature[] signatures)throws Exception{
-        java.security.MessageDigest md=java.security.MessageDigest.getInstance("SHA-256");
-        byte[] digest=null;
-        for(android.content.pm.Signature signature:signatures){
-            md.reset();byte[] next=md.digest(signature.toByteArray());
-            if(digest==null)digest=next;
-            else if(!java.util.Arrays.equals(digest,next))return null;
-        }
-        return digest;
+    // State belongs to the foreground download service and survives Activity recreation.
+    private void refreshDownload(){
+        if(disposed||app==null||!viewerReady)return;
+        android.content.SharedPreferences p=UpdateDownloadService.prefs(this);
+        String url=p.getString("url",""),state=p.getString("state","");
+        if(!UpdateDownloadService.validUrl(url)||!url.equals(updateUrl)||
+           p.getLong("forVersion",-1)!=UpdateDownloadService.installed(this)||state.isEmpty())return;
+        pushDownload(state,p.getInt("progress",0),p.getString("message",""));
     }
-    // Only an APK signed by the same key as this installed app may be offered to the system installer.
-    private boolean sameSigner(String path){
-        try{
-            android.content.pm.PackageManager pm=getPackageManager();
-            int flags=android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES;
-            android.content.pm.PackageInfo archived=pm.getPackageArchiveInfo(path,flags);
-            android.content.pm.PackageInfo current=pm.getPackageInfo(getPackageName(),flags);
-            if(archived==null||!getPackageName().equals(archived.packageName)||archived.signingInfo==null||current.signingInfo==null)return false;
-            byte[] a=signerDigest(archived.signingInfo.getApkContentsSigners()),b=signerDigest(current.signingInfo.getApkContentsSigners());
-            return a!=null&&b!=null&&java.util.Arrays.equals(a,b);
-        }catch(Exception e){return false;}
-    }
-    // Download inside the app (no browser jump), then open the system installer for the verified APK.
+    private boolean sameSigner(String path){return UpdateDownloadService.verified(this,new java.io.File(path));}
     private void openUpdate(){
-        if(disposed||updateDownloading)return;
+        if(disposed)return;
         String url=updateUrl;
-        if(!updateUrlAllowed(url)){pushDownload("error",0,"请先在设置中点「检查更新」重试");return;}
+        if(!UpdateDownloadService.validUrl(url)){pushDownload("error",0,"请先在设置中点「检查更新」重试");return;}
+        android.content.SharedPreferences p=UpdateDownloadService.prefs(this);
         java.io.File ready=updateFile();
-        String saved=getSharedPreferences("school",MODE_PRIVATE).getString("downloadUrl","");
-        if(ready.isFile()&&ready.length()>200000&&url.equals(saved)&&sameSigner(ready.getAbsolutePath())){installUpdate(ready);return;}
-        updateDownloading=true;updateProgress=0;
-        pushDownload("downloading",0,"");
-        new Thread(()->downloadUpdate(url)).start();
-    }
-    private void downloadUpdate(String url){
-        java.io.File part=new java.io.File(getCacheDir(),UPDATE_FILE+".part"),file=updateFile();
-        HttpURLConnection c=null;
-        try{
-            c=(HttpURLConnection)new java.net.URL(url).openConnection();
-            c.setConnectTimeout(10000);c.setReadTimeout(15000);c.setUseCaches(false);
-            c.setRequestProperty("User-Agent","guangcai-xueban");
-            c.setRequestProperty("Accept","application/vnd.android.package-archive, application/octet-stream");
-            if(c.getResponseCode()!=200)throw new IOException("http");
-            long length=c.getContentLengthLong(),total=0;
-            if(length>UPDATE_MAX_SIZE)throw new IOException("size");
-            int last=-1;
-            try(InputStream in=c.getInputStream();FileOutputStream out=new FileOutputStream(part)){
-                byte[] buf=new byte[16384];int n;
-                while((n=in.read(buf))>0){
-                    total+=n;
-                    if(total>UPDATE_MAX_SIZE)throw new IOException("size");
-                    out.write(buf,0,n);
-                    if(length>0){
-                        int percent=(int)Math.min(100,total*100/length);
-                        if(percent>=last+5||(percent==100&&last<100)){
-                            last=percent;final int shown=percent;
-                            runOnUiThread(()->{if(disposed)return;updateProgress=shown;pushDownload("downloading",shown,"");});
-                        }
-                    }
-                }
-            }
-            if(total<200000||(length>0&&total!=length))throw new IOException("size");
-            if(file.exists()&&!file.delete())throw new IOException("file");
-            if(!part.renameTo(file))throw new IOException("file");
-            final String path=file.getAbsolutePath();
-            if(!sameSigner(path))throw new IOException("sign");
-            runOnUiThread(()->{
-                if(disposed)return;
-                updateDownloading=false;updateProgress=100;
-                getSharedPreferences("school",MODE_PRIVATE).edit().putString("downloadUrl",url).apply();
-                installUpdate(file);
-            });
-        }catch(Exception e){
-            part.delete();
-            final String reason=e.getMessage();
-            final String message="sign".equals(reason)?"安装包校验未通过，已取消安装":("size".equals(reason)?"安装包大小异常，请重试":("http".equals(reason)?"下载地址暂时不可用，请稍后重试":("file".equals(reason)?"保存安装包失败，请检查存储空间":"下载失败，请检查网络或存储空间后重试")));
-            runOnUiThread(()->{
-                if(disposed)return;
-                updateDownloading=false;
-                pushDownload("error",0,message);
-            });
-        }finally{
-            if(c!=null)try{c.disconnect();}catch(Exception ignored){}
+        if(url.equals(p.getString("url",""))&&"ready".equals(p.getString("state",""))&&ready.isFile()&&sameSigner(ready.getAbsolutePath())){
+            if(resumed)installUpdate(ready);
+            return;
         }
+        if(UpdateDownloadService.active&&"downloading".equals(p.getString("state",""))){refreshDownload();return;}
+        try{
+            UpdateDownloadService.start(this,url);
+            pushDownload("downloading",p.getInt("progress",0),"正在后台下载");
+            if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED&&
+               !p.getBoolean("askedNotification",false)){
+                p.edit().putBoolean("askedNotification",true).apply();
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},121);
+            }
+        }catch(RuntimeException e){pushDownload("error",0,"无法启动后台下载，请保持应用前台并重试");}
     }
     private void installUpdate(java.io.File file){
-        if(disposed||file==null)return;
+        if(disposed||!resumed||file==null||!sameSigner(file.getAbsolutePath()))return;
         if(Build.VERSION.SDK_INT>=26&&!getPackageManager().canRequestPackageInstalls()){
             awaitingInstall=true;
             pushDownload("permission",100,"");
@@ -588,6 +555,66 @@ public final class MainActivity extends Activity {
         remembered=false;sessionCenter=null;
         getSharedPreferences("school",MODE_PRIVATE).edit().remove(SESSION).commit();
     }
+    // First entry to the app can set credentials before opening the official WebVPN page.
+    private void manualSync(boolean vpn){
+        if(verificationPending&&hiddenSync){revealVerification();return;}
+        if(vpn&&!remembered&&(savedSecret==null||savedSecret.isEmpty())){showCredentialSetup(true);return;}
+        openPortal(vpn);
+    }
+    void openSchoolPageManually(boolean vpn){openPortal(vpn);allowQuick=false;showManualOnLogin=false;}
+    private void showCredentialSetup(boolean vpn){
+        if(disposed||credentialDialog!=null)return;
+        if(hiddenSync)closePortal();
+        CredentialSetup.show(this,vpn);
+    }
+    void saveLoginForSync(String account,String password,boolean vpn,java.util.function.Consumer<String> result){
+        if(disposed)return;
+        if(account.isEmpty()||account.length()>128||account.indexOf('\n')>=0||password.isEmpty()||password.length()>256){
+            result.accept("请填写正确的学号和密码。");return;
+        }
+        if(!savedAccount.isEmpty()&&!savedAccount.equals(account)){
+            result.accept("更换学号前，请先退出登录并清除旧账号的本机记录。");return;
+        }
+        final boolean resetSession=savedAccount.isEmpty()||!savedAccount.equals(account);
+        storage.execute(()->{
+            try{
+                String payload=account+"\n"+password;
+                credentialVault.save(payload);
+                if(!payload.equals(credentialVault.load()))throw new IOException("verify");
+                accountVault.wipe();
+                runOnUiThread(()->{
+                    if(disposed)return;
+                    savedAccount=account;savedSecret=password;loginLoaded=true;
+                    result.accept("");
+                    Runnable start=()->{if(disposed)return;if(resetSession){forgetSession();clearBrowser(()->openPortal(vpn));}else openPortal(vpn);};
+                    if(app!=null&&viewerReady)app.evaluateJavascript("window.__kebanEnableAutoSync&&window.__kebanEnableAutoSync()",value->start.run());else start.run();
+                });
+            }catch(Exception e){runOnUiThread(()->{if(!disposed)result.accept("登录信息无法加密保存，请解锁手机、检查可用空间后重试。");});}
+        });
+    }
+    void loginSubmitted(LoginPanel panel){
+        if(login!=panel||portal==null)return;
+        showManualOnLogin=true;
+        releaseLogin();
+        status.setText("已提交登录，等待校方响应…");
+        final int id=epoch;final WebView current=portal;
+        timer.postDelayed(()->{
+            if(id!=epoch||portal!=current||failed)return;
+            if(hiddenSync)requireVerification("校方登录需要本人确认，请完成验证后继续同步");
+            else useSchoolPage("如有验证码或二次验证，请在校方页面完成。");
+        },12000);
+    }
+    private void requireVerification(String message){
+        releaseLogin();allowQuick=false;verificationPending=true;status.setText(message);
+        if(stageLabel!=null)stageLabel.setText("请按校方页面提示完成验证");
+        if(!disposed&&app!=null&&viewerReady)app.evaluateJavascript("window.__kebanVerificationRequired&&window.__kebanVerificationRequired(true)",null);
+    }
+    private void revealVerification(){
+        if(portal!=null&&hiddenSync&&verificationPending){
+            hiddenSync=false;verificationPending=false;root.bringChildToFront(overlay);
+            if(app!=null)app.evaluateJavascript("window.__kebanVerificationRequired&&window.__kebanVerificationRequired(false)",null);
+        }else if(portal==null)manualSync(true);
+    }
     private void loadLogin(){
         storage.execute(()->{
             String account="",secret="";
@@ -615,7 +642,10 @@ public final class MainActivity extends Activity {
         savedAccount=name;savedSecret=code;
         final String payload=name+"\n"+code;
         storage.execute(()->{
-            try{credentialVault.save(payload);accountVault.wipe();}catch(Exception ignored){}
+            try{credentialVault.save(payload);accountVault.wipe();}
+            catch(Exception ignored){runOnUiThread(()->{if(!disposed&&name.equals(savedAccount)&&code.equals(savedSecret)){
+                savedSecret="";Toast.makeText(this,"自动登录信息未能保存，请在设置重试",Toast.LENGTH_LONG).show();
+            }});}
         });
     }
     void rememberAccount(String value){
@@ -646,7 +676,7 @@ public final class MainActivity extends Activity {
         status.setVisibility(View.VISIBLE);
     }
     void useSchoolPage(String message){
-        if(hiddenSync){abortHidden("自动同步需要校方验证，请手动点「同步全部」");return;}
+        if(hiddenSync){requireVerification(message);return;}
         releaseLogin();allowQuick=false;status.setText(message);
         if(stageLabel!=null)stageLabel.setText("请按校方页面提示登录或验证");
     }
@@ -678,7 +708,7 @@ public final class MainActivity extends Activity {
                         login=new LoginPanel(this,url,saved,secret);
                         login.startAuto();
                     }else if(hiddenSync){
-                        abortHidden("自动同步需要重新登录，请手动点「同步全部」");
+                        requireVerification("自动同步需要重新验证，请点「完成校方验证」");
                         return;
                     }else{
                         login=new LoginPanel(this,url);
@@ -688,7 +718,7 @@ public final class MainActivity extends Activity {
                 }else useSchoolPage("请在上方校方页面完成登录或验证。");
             });
         }else if(hiddenSync&&SchoolPages.passwordPage(url)){
-            abortHidden("自动同步需要重新登录，请手动点「同步全部」");
+            requireVerification("自动同步需要重新验证，请点「完成校方验证」");
         }else if(!url.contains("/frontend_static/frontend/login/")){
             stageLabel.setText("请按校方页面提示登录或验证");
             status.setText("请在上方校方页面输入账号和密码完成登录。");
@@ -707,7 +737,7 @@ public final class MainActivity extends Activity {
     // Opening the app (or returning after 10 minutes) may start one sync, but only when the
     // record asks for it and auto-login credentials are already stored on this device.
     private void autoSync(boolean vpn){
-        if(portal!=null||disposed||shield!=null||login!=null)return;
+        if(portal!=null||disposed||shield!=null||login!=null||credentialDialog!=null)return;
         if(!loginLoaded){pendingAuto=true;pendingAutoVPN=vpn;return;}
         // A still-valid school session can sync without a saved password; otherwise auto login needs stored credentials.
         boolean hasSecret=savedSecret!=null&&!savedSecret.isEmpty();
@@ -719,11 +749,12 @@ public final class MainActivity extends Activity {
     private void openPortal(boolean vpn,boolean hidden){
         // A tap on「同步全部」while a background sync is running takes over and opens the visible page.
         if(portal!=null){
+            if(hiddenSync&&!hidden&&verificationPending){revealVerification();return;}
             if(hiddenSync&&!hidden)closePortal();else return;
         }
         if(!legacyHandled||shield!=null||disposed)return;
-        failed=false;usingVPN=vpn;followedLink=false;dashboardPolls=0;hiddenSync=hidden;
-        allowQuick=true;schoolReady=false;autoTried=false;showManualOnLogin=false;lastCenter=null;loadLogin();
+        failed=false;usingVPN=vpn;followedLink=false;dashboardPolls=0;hiddenSync=hidden;verificationPending=false;
+        allowQuick=true;schoolReady=false;autoTried=false;showManualOnLogin=false;lastCenter=null;if(!loginLoaded)loadLogin();
         resuming=remembered&&sessionCenter!=null&&sessionCenter.equals(SchoolPages.center(sessionCenter))&&
             sessionCenter.startsWith(vpn?SchoolPages.VPN:SchoolPages.DIRECT);
         overlay=new LinearLayout(this);overlay.setBackgroundColor(Color.WHITE);overlay.setOrientation(LinearLayout.VERTICAL);
@@ -1098,7 +1129,8 @@ public final class MainActivity extends Activity {
         root.removeView(overlay);stage.removeView(old);stage=null;stageLabel=null;
         tutorial=null;tutorialBar=null;tutorialTitle=null;tutorialBody=null;tutorialPrev=null;tutorialNext=null;tutorialStep=0;
         old.stopLoading();old.clearHistory();old.clearFormData();old.clearCache(true);old.destroy();overlay=null;
-        hiddenSync=false;
+        hiddenSync=false;verificationPending=false;
+        if(!disposed&&app!=null&&viewerReady)app.evaluateJavascript("window.__kebanVerificationRequired&&window.__kebanVerificationRequired(false)",null);
         if(!remembered){
             forgetSession();clearBrowser(null);
         }else{
@@ -1140,6 +1172,8 @@ public final class MainActivity extends Activity {
         }else app.evaluateJavascript("typeof localBack==='function'&&localBack()",value->{if(!"true".equals(value))moveTaskToBack(true);});
     }
     @Override public void onDestroy(){
+        UpdateDownloadService.prefs(this).unregisterOnSharedPreferenceChangeListener(downloadListener);
+        if(credentialDialog!=null)credentialDialog.dismiss();
         disposed=true;savedAccount="";savedSecret="";closePortal();storage.shutdown();root.removeView(app);app.destroy();super.onDestroy();
     }
 }
