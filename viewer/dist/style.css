@@ -192,13 +192,12 @@ input,select,textarea{border:1px solid transparent;background:#f2f4f8;border-rad
  .insights .stat{border-radius:20px;padding:16px;gap:5px}
  .stat small{font-size:.87rem;gap:5px}.stat b{font-size:1.87rem}.stat span{font-size:.77rem}
  .grades .filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,44%);gap:11px 9px}
- .grades .segment{grid-column:1/-1}.grades .segment button{padding:2px 9px;min-height:35px}
  .grades .filters .search{min-width:0}.grades .filters select{max-width:100%;width:100%;text-overflow:ellipsis}
  .grades .filters input,.grades .filters select{font-size:.88rem;border-radius:12px;height:42px}
 }
 @media(max-width:375px){
  .insights{gap:9px}.insights .stat{padding:13px}.stat small{font-size:.82rem}.stat b{font-size:1.55rem}.stat b em{font-size:.83rem}
- .grades .segment button{padding:2px 5px}.grades .totals{font-size:.8rem}
+.grades .totals{font-size:.8rem}
 }
 .termPerf{display:grid;width:100%;grid-template-columns:1fr auto;gap:7px;text-align:left;border-bottom:1px solid var(--line);padding:16px 0;background:transparent}
 .termPerf strong{color:var(--blue)}.termPerf small,.termPerf .track{grid-column:1/-1;margin:0;color:var(--muted)}

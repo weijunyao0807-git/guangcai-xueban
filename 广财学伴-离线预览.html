@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#f5f6fa">
 <meta name="description" content="广财学伴 · 在本机查看学期课表、主修学分和学业成绩。">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-sZ/PTuM4ACA+OrGzFO6giD1AJ+LzF6gCTC8CSXdUdRo=' 'sha256-A6UE4AP9lr0hVrmAK5ixxKpC/vMQLUSKoG7U+Va/VFY='; img-src data:; style-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-sZ/PTuM4ACA+OrGzFO6giD1AJ+LzF6gCTC8CSXdUdRo=' 'sha256-5zC+27KuhU2h6SAlF8vgqaQO0Kxd7+Z0ExgXutKhbeY='; img-src data:; style-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <meta name="client" content="web">
 <title>广财学伴</title>
 <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImEiIHgyPSIuODUiIHkyPSIxIj48c3RvcCBzdG9wLWNvbG9yPSIjNDVjMWZmIi8+PHN0b3Agb2Zmc2V0PSIuNyIgc3RvcC1jb2xvcj0iIzA4N2FmYSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzE2NjBlZiIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxyZWN0IHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiByeD0iMjYiIGZpbGw9InVybCgjYSkiLz48cGF0aCBmaWxsPSIjYjlmM2ZmIiBkPSJNMTcgNDhxMTYtMSAzMCAxMHYyMlEzMSA2OSAxNyA2OXpNODMgNDhRNjcgNDcgNTMgNTh2MjJxMTYtMTEgMzAtMTF6Ii8+PHBhdGggZmlsbD0id2hpdGUiIGQ9Im0xNiAzNCAzNC0xNSAzNCAxNS0zNCAxNnpNMTcgNDhxMTcgMCAzMCAxMHYxNlEzMyA2NSAxNyA2NVoiLz48cGF0aCBmaWxsPSIjZTBmY2ZmIiBkPSJNODMgNDhRNjYgNDggNTMgNTh2MTZxMTQtOSAzMC05WiIvPjwvc3ZnPgo=">
@@ -204,13 +204,12 @@ input,select,textarea{border:1px solid transparent;background:#f2f4f8;border-rad
  .insights .stat{border-radius:20px;padding:16px;gap:5px}
  .stat small{font-size:.87rem;gap:5px}.stat b{font-size:1.87rem}.stat span{font-size:.77rem}
  .grades .filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,44%);gap:11px 9px}
- .grades .segment{grid-column:1/-1}.grades .segment button{padding:2px 9px;min-height:35px}
  .grades .filters .search{min-width:0}.grades .filters select{max-width:100%;width:100%;text-overflow:ellipsis}
  .grades .filters input,.grades .filters select{font-size:.88rem;border-radius:12px;height:42px}
 }
 @media(max-width:375px){
  .insights{gap:9px}.insights .stat{padding:13px}.stat small{font-size:.82rem}.stat b{font-size:1.55rem}.stat b em{font-size:.83rem}
- .grades .segment button{padding:2px 5px}.grades .totals{font-size:.8rem}
+.grades .totals{font-size:.8rem}
 }
 .termPerf{display:grid;width:100%;grid-template-columns:1fr auto;gap:7px;text-align:left;border-bottom:1px solid var(--line);padding:16px 0;background:transparent}
 .termPerf strong{color:var(--blue)}.termPerf small,.termPerf .track{grid-column:1/-1;margin:0;color:var(--muted)}
@@ -974,7 +973,7 @@ if (typeof module==='object')module.exports=createKebanCore();
 'use strict';
 const K=createKebanCore(), native=document.querySelector('meta[name=client]').content==='android';
 // 与 AndroidManifest.xml 的 versionName 保持一致（测试会校验）。
-const APP_VERSION='1.10.6';
+const APP_VERSION='1.10.7';
 const $=s=>document.querySelector(s);
 const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={
@@ -1109,7 +1108,7 @@ function read(){
  }
 }
 const storageNote=()=>temporary?(native?'未设置手机锁屏，仅本次可见，关闭应用后可能丢失':'仅本页临时显示，刷新或关闭后丢失'):'本机加密保存 · 无云端备份';
-let db=read(),page='home',scheduleView='grid',chosen=K.today(),viewWeek=1,tab='已修',kw='',filter='',pending=null,saveTimer;
+let db=read(),page='home',scheduleView='grid',chosen=K.today(),viewWeek=1,kw='',filter='',pending=null,saveTimer;
 const dialog=$('#sheet');
 const active=()=>db.start?K.week(K.today(),db.start):0;
 // 学校一般 18 周结课：教学周只保留到第 18 周。
@@ -1416,7 +1415,7 @@ function progress(){
 }
 function gradeList(){
  const s=K.stats(db),matches=g=>K.key([g.name,g.type,g.code,g.term].join(' ')).includes(K.key(kw))&&(!filter||filter===g.term);
- let list=tab==='已修'?s.counted:tab==='待核对'?db.grades.filter(g=>g.ignore||K.status(g.score)!=='pass'||s.conflicts.has(K.groupId(g))||s.repeated.has(K.groupId(g))):db.grades;
+ let list=db.grades;
  list=list.filter(matches).sort((a,b)=>b.term.localeCompare(a.term));
  const sum=K.add(list.filter(g=>s.counted.includes(g)).map(g=>g.credit));
  let last=null;
@@ -1431,7 +1430,7 @@ function gradesSection(){
  <div class="row gradesHead"><h2>学业成绩</h2>${act('addgrade',icon('plus',16)+'录入成绩','soft gradeAdd')}</div>
  <div class="card grades">
  ${gradeStrip()}
- <div class="filters"><div class="segment">${['已修','全部','待核对'].map(x=>act('tab:'+x,x,x===tab?'selected':'')).join('')}</div>
+ <div class="filters">
  <div class="search">${icon('search',18)}<input id="search" autocomplete="off" spellcheck="false" aria-label="搜索课程" placeholder="搜索课程" value="${e(kw)}"></div>
  <select id="filter" aria-label="筛选学期"><option value="">全部学期</option>${[...new Set(db.grades.map(x=>x.term).filter(Boolean))].sort().reverse().map(t=>`<option ${filter===t?'selected':''}>${e(t)}</option>`).join('')}</select></div>
  <div id="results">${gradeList()}</div>${act('details','学分计算说明'+icon('right',14),'link calcLink')}</div></section>`;
@@ -1557,7 +1556,7 @@ function render(animate=true){
  target.innerHTML=({home,table,progress})[page]();
  if(animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches)target.animate([{opacity:.55,transform:'translateY(6px)'},{opacity:1,transform:'none'}],{duration:280,easing:'cubic-bezier(.22,.8,.22,1)'});
 }
-function go(where){dialog.close();if(where==='grades')where='progress';page=where;if(page==='home')chosen=K.today();if(page==='table')viewWeek=todayWeek();if(page==='progress'){kw=filter='';tab='已修';}render();window.scrollTo(0,0);}
+function go(where){dialog.close();if(where==='grades')where='progress';page=where;if(page==='home')chosen=K.today();if(page==='table')viewWeek=todayWeek();if(page==='progress'){kw=filter='';}render();window.scrollTo(0,0);}
 function sheet(label,content){
  dialog.innerHTML=`<div class="sheetHead"><h2 id="sheetTitle">${e(label)}</h2>${act('close',icon('close',18),'round','关闭')}</div><div class="sheetBody">${content}</div>`;
  if(!dialog.open)dialog.showModal();dialog.querySelector('.sheetBody').scrollTop=0;
@@ -1771,7 +1770,7 @@ case 'weeks':sheet('选择教学周','<div class="weeks">'+Array.from({length:te
  case 'semester':semesterView();break;
  case 'filterTerm':{
   const terms=[...new Set(db.grades.map(g=>g.term).filter(Boolean))].sort().reverse();
-  go('progress');tab='全部';filter=terms[i]||'';render(false);const gs=$('#gradesSection');if(gs&&gs.scrollIntoView)gs.scrollIntoView({block:'start'});break;
+  go('progress');filter=terms[i]||'';render(false);const gs=$('#gradesSection');if(gs&&gs.scrollIntoView)gs.scrollIntoView({block:'start'});break;
  }
  case 'module':moduleView(i);break;
  case 'details':details();break;
@@ -1791,9 +1790,8 @@ case 'weeks':sheet('选择教学周','<div class="weeks">'+Array.from({length:te
    ${act('editgrade:'+i,'编辑本机记录','soft wide')}`);break;}
  case 'addgrade':case 'editgrade':edit('grades',key==null?-1:i);break;
  case 'editcourse':case 'addcourse':edit('courses',key==null?-1:i);break;
- case 'check':go('progress');tab='待核对';render(false);break;
+ case 'check':go('progress');const gs=$('#gradesSection');if(gs&&gs.scrollIntoView)gs.scrollIntoView({block:'start'});break;
  case 'resetFilter':go('progress');break;
- case 'tab':tab=key;render(false);break;
  case 'sync':if(native)launchSync(db.webVPN);else offline();break;
  case 'checkupdate':checkUpdate(true);break;
  case 'update':if(updateDownload&&updateDownload.state==='downloading')break;dialog.close();cmd('update');break;
@@ -1827,7 +1825,7 @@ case 'weeks':sheet('选择教学周','<div class="weeks">'+Array.from({length:te
  case 'clear':sheet(native?'退出登录':'清除本机数据','<p>将清除校方登录状态，删除本机课表、成绩、学分、备份和设置，无法恢复。学校的原始记录不会改变。</p>'+act('clearAll',native?'确认退出并清除':'确认清除','danger wide')+act('close','取消','link wide'));break;
  case 'clearAll':{
   screenshot=false;scheduleView='grid';
-  const hadLegacy=oldWeb;previous=pending=null;kw=filter='';tab='已修';db=newData();oldWeb=false;
+  const hadLegacy=oldWeb;previous=pending=null;kw=filter='';db=newData();oldWeb=false;
   dialog.close();dialog.innerHTML='';$('#flash').textContent='';
   let cleared=true;
   try{if(native&&vault('wipe')!=='ok')cleared=false;}catch{cleared=false;}
@@ -1918,7 +1916,7 @@ document.addEventListener('visibilitychange',()=>{
 });
 dialog.addEventListener?.('close',()=>{if(!dialog.open){pending=null;dialog.innerHTML='';}});
 if(!native)window.addEventListener?.('pagehide',()=>{
- previous=pending=null;db=newData();kw=filter='';tab='已修';page='home';
+ previous=pending=null;db=newData();kw=filter='';page='home';
  dialog.close();dialog.innerHTML='';$('#bar').innerHTML='';$('#flash').textContent='';render(false);
 });
 render(false);
