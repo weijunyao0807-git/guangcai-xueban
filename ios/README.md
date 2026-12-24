@@ -6,7 +6,7 @@
 
 IPA 是未签名的 iPhone、iPad 真机 ARM64 安装包，不是模拟器应用，也不能直接从 Safari 点击安装。
 
-1. 从项目的 iOS 构建结果获取 IPA 与 SHA256SUMS.txt。
+1. 从[三端预览发布页](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.1-platform-preview)获取 IPA 与 SHA256SUMS.txt。
 2. 在 Windows 上按 [AltStore Classic 官方安装指南](https://faq.altstore.io/altstore-classic/how-to-install-altstore-windows) 安装 AltServer（官方指南提供 Apple 的 iTunes / iCloud 下载链接）。
 3. 用 USB 连接自己的 iPhone，按官方步骤信任电脑并安装 AltStore Classic；iOS 16 及以上需要按官方指引启用开发者模式。本人在本机输入 Apple ID，不要交给其他人。
 4. 在 AltStore Classic 的 My Apps 点 +，选择下载的 IPA，使用自己的免费 Apple ID 签名安装。首次可能需信任该开发者。每 7 天内通过 AltServer 刷新签名；到期可续签，不要删除应用后重装以免丢失记录。
@@ -30,4 +30,4 @@ Windows 可执行共享 Node.js 单元测试。macOS 安装 Xcode 后：
 python3 ios/generate_project.py
 xcodebuild -project ios/Guangcai.xcodeproj -target Guangcai -configuration Release -sdk iphoneos ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CONFIGURATION_BUILD_DIR="$PWD/ios/build/device" build
 ```
-GitHub Actions 的 iOS 预览工作流在 macOS 构建未签名 IPA，随后在 iPhone 模拟器实际打开首页、验证本机数据桥并截图；仅通过后上传 IPA。工程无第三方 SDK、无学校密码或 Apple 账户密钥。
+GitHub Actions 和 Codemagic 的预览工作流均在 macOS 构建未签名 IPA，随后通过 iPhone 模拟器实际打开首页、验证本机数据桥并截图；仅通过后提供 IPA。2.0.1 预览已在 Codemagic 免费 Mac mini M2 / Xcode 26.6 完成上述验证。工程无第三方 SDK、无学校密码或 Apple 账户密钥。

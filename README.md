@@ -1,6 +1,16 @@
 # 广财学伴 2.0.1 源码
 
-客户端是无框架的本地网页和一个原生 Android Activity。viewer/dist 用于安卓包和单文件预览。手机端使用独立的静态源文件，在线预览未随本版变更。reader.js 只在应用内匹配到的教务查询页面运行。gateway.js 仅在学校 WebVPN 资源首页查找可见的教务入口。纯网页没有学校登录和自动读取能力。
+广财学伴为非官方本地教务辅助工具。Android、Windows、iOS 三端共用课表与学业进度逻辑，各自使用原生容器和本机记录存储；纯网页没有学校登录和自动读取能力。reader.js 只在匹配到的校方查询页面运行，gateway.js 仅查找学校 WebVPN 入口。
+
+## 三端下载 · 2.0.1
+
+| 平台 | 下载与安装 | 说明 |
+|---|---|---|
+| Android | [稳定版 APK](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.1) | Android 9 及以上，原签名可覆盖安装，应用内更新继续使用稳定版。 |
+| Windows | [三端预览发布页](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.1-platform-preview) | Windows 10/11 x64，完整解压 ZIP 后双击 EXE。详见 [Windows 安装说明](windows/README.md)。 |
+| iOS | [三端预览发布页](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.1-platform-preview) | iOS/iPadOS 16+，真机 ARM64 未签名 IPA；请按 [iOS 安装说明](ios/README.md) 使用 AltStore Classic 与自己的免费 Apple ID 自签、每 7 天刷新。不能直接点击安装。 |
+
+三端预览为测试发布，不替代安卓稳定更新渠道。安装前可核对发布页 SHA256SUMS.txt。Android 已验证签名、共享测试和原生存储/下载检查；Windows 已通过真实 WebView2 及合成数据学分、课表、设置测试；iOS 已在 Xcode 26.6 真实构建未签名 IPA 并通过 iPhone 模拟器首页、存储桥 smoke。三端的真实学校账户及 iOS 免费自签安装仍需本人在设备上实测；校方记录为准。
 
 ## 2.0.1 学分统计修复
 
