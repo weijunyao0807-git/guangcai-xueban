@@ -1,5 +1,7 @@
 # 广财学伴 Windows 2.0.1（原生桌面预览）
 
+普通用户请先看 [从下载到首次同步的完整教程](../docs/Windows.md)。
+
 ## 使用
 
 解压整个 ZIP 后双击 GuangcaiXueban.exe。不要单独复制 EXE；同目录资源和 WebView2 DLL 必须保留。适用 Windows 10/11 x64，Microsoft Edge WebView2 Evergreen Runtime 和 .NET Framework 4.8（Windows 11 通常已有）。若缺少 Runtime，从 [微软官方网页](https://developer.microsoft.com/microsoft-edge/webview2/) 安装 Evergreen Runtime。未签名预览包不是系统商店应用；请核对 GitHub 发布源与 SHA-256，不要关闭系统安全机制。
