@@ -58,6 +58,8 @@ final class MainController: UIViewController, WKNavigationDelegate, WKUIDelegate
     private var lastAuto = Date.distantPast
     private var reader = "", gateway = "", loginScript = ""
     private var clearing = false
+    private var queuedAutoVPN: Bool?
+    private var privacyCover: UIView?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -91,11 +93,27 @@ final class MainController: UIViewController, WKNavigationDelegate, WKUIDelegate
         NotificationCenter.default.addObserver(self, selector: #selector(background), name: UIApplication.willResignActiveNotification, object: nil)
     }
     @objc private func resume() {
+        privacyCover?.removeFromSuperview(); privacyCover = nil
+        if let vpn = queuedAutoVPN {
+            queuedAutoVPN = nil
+            if ready, portal == nil, CredentialStore.get() != nil, Date().timeIntervalSince(lastAuto) >= 600 {
+                openSync(vpn: vpn, automatically: true)
+            }
+        }
         if ready { viewer.evaluateJavaScript("window.__kebanResume && window.__kebanResume()") { _,_ in } }
         if portal != nil { schedule(0.25) }
     }
     @objc private func background() {
         if hidden { closePortal(); verification(false) }
+        if privacyCover == nil {
+            let cover = UIView(frame: view.bounds)
+            cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            cover.backgroundColor = .systemBackground
+            let title = UILabel(); title.text = "广财学伴"; title.font = .preferredFont(forTextStyle: .title1)
+            title.translatesAutoresizingMaskIntoConstraints = false; cover.addSubview(title)
+            NSLayoutConstraint.activate([title.centerXAnchor.constraint(equalTo:cover.centerXAnchor), title.centerYAnchor.constraint(equalTo:cover.centerYAnchor)])
+            view.addSubview(cover); privacyCover = cover
+        }
     }
     private func notice(_ text: String) {
         guard ready else { return }
@@ -138,8 +156,9 @@ final class MainController: UIViewController, WKNavigationDelegate, WKUIDelegate
         switch cmd {
         case "web-auto", "direct-auto": openSync(vpn: cmd == "web-auto", automatically: false)
         case "auto-web", "auto-direct":
-            if Date().timeIntervalSince(lastAuto) >= 600, portal == nil, CredentialStore.get() != nil, UIApplication.shared.applicationState == .active {
-                openSync(vpn: cmd == "auto-web", automatically: true)
+            if Date().timeIntervalSince(lastAuto) >= 600, portal == nil, CredentialStore.get() != nil {
+                if UIApplication.shared.applicationState == .active { openSync(vpn: cmd == "auto-web", automatically: true) }
+                else { queuedAutoVPN = cmd == "auto-web" }
             }
         case "verify-login":
             if portal != nil { revealPortal(); verification(false); schedule(0.2) }
@@ -172,11 +191,13 @@ final class MainController: UIViewController, WKNavigationDelegate, WKUIDelegate
         present(alert, animated: true)
     }
     private func clearSession() {
-        closePortal(); clearing = true
-        do { try CredentialStore.clear() } catch { notice("钥匙串清除失败，请重试。") }
+        closePortal(); clearing = true; queuedAutoVPN = nil
+        let clearedCredential: Bool
+        do { try CredentialStore.clear(); clearedCredential = true } catch { clearedCredential = false }
         let dataStore = WKWebsiteDataStore.default()
         dataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) { [weak self] in
-            self?.clearing = false; self?.verification(false); self?.notice("已清除校方登录状态。")
+            self?.clearing = false; self?.verification(false)
+            self?.notice(clearedCredential ? "已清除校方登录状态及保存账号。" : "已清除校方会话，但钥匙串清除失败，请重试。")
         }
     }
 

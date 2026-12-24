@@ -18,6 +18,7 @@ jobs:
           python3 ios/generate_project.py
           python3 ios/prepare_assets.py ios/build/Viewer
           node --check ios/build/Viewer/app.js
+          node --test ios/Tests/viewer.test.cjs
           swiftc ios/Sources/SchoolPages.swift ios/Tests/Checks.swift -o ios/build/route-checks
           ios/build/route-checks
       - name: Build iPhone device IPA (unsigned, arm64)
