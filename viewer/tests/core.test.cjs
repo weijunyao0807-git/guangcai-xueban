@@ -152,3 +152,44 @@ test('分类不猜课名，性质冲突待分类，辅修和实践优先',()=>{
  assert.equal(K.courseKind({grades:[{type:'专业课',nature:'选修'}]}),'elective');
  assert.deepEqual(K.pendingNames(['课甲','课甲','姓名:测试','https://localhost','学号:123','<b>']),['课甲']);
 });
+
+test('体育要求已经包含在通识必修总要求时，按独立教务合计消除重复缺口',()=>{
+ const plans=[{name:'总学分',need:71,done:45.5,items:[]},
+  {name:'体育课必修',need:8,done:4,items:[]},
+  {name:'通识课(必修)',need:51,done:41.5,items:[]},
+  {name:'专业课必修',need:20,done:0,items:[]}];
+ let s=K.stats(db([],plans,true));
+ assert.equal(s.modules[1].curriculumNeed,51);
+ assert.equal(s.modules[1].need,43);
+ assert.equal(s.modules[1].remaining,1.5);
+ assert.equal(s.modules[0].remaining,4);
+ assert.equal(s.byModule,25.5);assert.equal(s.gap,25.5);
+ assert.equal(plans[2].need,51);
+ // 已经独立列项的培养方案不得再次减体育；未确认数据不得猜测包含关系。
+ plans[0].need=79;
+ s=K.stats(db([],plans,true));assert.equal(s.modules[1].need,51);
+ plans[0].need=71;
+ s=K.stats(db([],plans,false));assert.equal(s.modules[1].need,51);
+ plans[0].done=44;
+ s=K.stats(db([],plans,true));assert.equal(s.modules[1].need,51);
+});
+
+test('手机截图六大类独立合计145学分、已修100.5、缺44.5，体育不重复',()=>{
+ const plans=[{name:'总学分',need:145,done:100.5},...[
+ ['体育课必修',8,4],['通识课必修',51,41.5],['通识课选修',10,10],
+ ['学科基础课必修',37,34],['专业课必修',33,9],['专业课选修',14,2]
+ ].map(([name,need,done])=>({name,need,done,items:[]}))];
+ const s=K.stats(db([],plans,true));
+ assert.equal(K.add(s.modules.map(m=>m.need)),145);
+ assert.equal(K.add(s.modules.map(m=>m.done)),100.5);
+ assert.equal(s.modules[1].need,43);assert.equal(s.modules[1].remaining,1.5);
+ assert.equal(s.byModule,44.5);assert.equal(s.gap,44.5);
+});
+test('辅修成绩不计入主修估算学分和绩点，也不被误判为主修重复课程',()=>{
+ const grades=[{name:'主修甲',code:'A',type:'专业课必修',credit:3,score:'90'},
+ {name:'辅修乙',code:'B',type:'专业课必修',minor:true,credit:3,score:'60'},
+ {name:'辅修丙',code:'C',type:'辅修',credit:2,score:'60'}];
+ const s=K.stats(db(grades,[{name:'专业课必修',need:10,done:null}],true));
+ assert.equal(s.earned,3);assert.equal(s.modules[0].done,3);
+ assert.equal(s.counted.length,1);assert.equal(K.performance(grades).gpa,4);
+});

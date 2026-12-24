@@ -119,8 +119,9 @@ function createKebanCore() {
     if(score!=null)return score<60?0:round((score-50)/10);
     return new Map([['优秀',4.5],['良好',3.5],['中等',2.5],['及格',1.5],['不及格',0]]).get(key(g.score))??null;
   }
+  const isMinor=x=>x?.minor===true||/辅修/.test(key(x?.type)+'|'+key(x?.nature)+'|'+key(x?.elective));
   function performance(grades){
-    const rows=grades.filter(g=>!g.ignore&&g.credit>0);
+    const rows=grades.filter(g=>!g.ignore&&!isMinor(g)&&g.credit>0);
     const seen=new Set();let points=0,credits=0,scores=0,scoreCredits=0,unknown=0,repeat=false;
     for(const g of rows){
       const point=pointOf(g),n=number(g.score,100),id=groupId(g);
@@ -184,7 +185,6 @@ function createKebanCore() {
       const prior=grades.some(g=>!sameTerm(g.term)&&status(g.score)==='pass'&&
         (r.code&&g.code?key(g.code)===r.code:key(g.name)===key(r.name)));
       // 辅修课程不参与主修培养方案的分类和在修统计；无论是否同代码同名都统一处理。
-      const isMinor=x=>x?.minor===true||/辅修/.test(key(x?.type)+'|'+key(x?.nature));
       r.minor=r.grades.some(isMinor)||r.slots.some(isMinor);
       if(r.minor){
         r.reason='辅修课程';
@@ -247,7 +247,7 @@ function createKebanCore() {
   function stats(db){
     const groups = new Map();
     const repeated=new Set(), conflicts=new Set(), names=new Map();
-    const eligible=db.grades.filter(x=>!x.ignore);
+    const eligible=db.grades.filter(x=>!x.ignore&&!isMinor(x));
     for(const g of eligible){
       const k=groupId(g),n=key(g.name);
       if(!names.has(n))names.set(n,new Set());
@@ -270,6 +270,21 @@ function createKebanCore() {
       return {...p,official:p.done!=null,done,remaining:Math.max(0,round(p.need-done)),rows};
     });
     const total=db.plans.find(x=>totalName(x.name));
+    // 学校培养方案通识必修可能含体育，但进度页体育另列。只有独立总量恰好证明包含关系时，
+    // 才将体育要求从通识必修中分离；原教务数据和成绩归类不变。
+    if(db.combine&&total?.need!=null&&modules.every(m=>m.official)){
+      const categoryKey=n=>key(n).replace(/[()（）\[\]【】]/g,'');
+      const general=modules.filter(m=>categoryKey(m.name)==='通识课必修');
+      const sports=modules.filter(m=>/^(体育课必修|体育必修|体育类必修|体育选项课必修|体育选项必修)$/.test(categoryKey(m.name)));
+      if(general.length===1&&sports.length===1){
+        const g=general[0],p=sports[0];
+        const over=round(add(modules.map(m=>m.need))-total.need);
+        if(over===p.need&&g.need>p.need&&add(modules.map(m=>m.done))===total.done){
+          g.curriculumNeed=g.need;g.separateSportNeed=p.need;
+          g.need=round(g.need-p.need);g.remaining=Math.max(0,round(g.need-g.done));
+        }
+      }
+    }
     const allOfficial=modules.length>0&&modules.every(m=>m.official);
     // Modules can overlap. Only a declared total is an overall graduation target.
     const composed=!!db.combine&&modules.length>0;
@@ -504,7 +519,7 @@ function createKebanCore() {
       if(k==='courses'&&raw?.emptyTerm===true&&Array.isArray(raw.courses)&&!raw.courses.length&&!raw.skipped)continue;
       if(Array.isArray(raw?.[k])&&raw[k].length)join(set,{[k]:raw[k],skipped:raw.skipped,uncertain:raw.uncertain});else notes.push(k==='grades'?'未读取成绩':'未读取学期课表');
     }
-    for(const g of set.grades)if(codes.has(key(g.code)))g.type=codes.get(key(g.code));
+    for(const g of set.grades)if(!isMinor(g)&&codes.has(key(g.code)))g.type=codes.get(key(g.code));
     const statsNow=stats({...set,combine:verified});
     if(verified&&set.grades.length&&statsNow.earned!==got)notes.push('成绩统计与教务进度不同，以主修进度为准');
     const term=termCode(parts.courses?.term),cal=parts.calendar;
@@ -519,7 +534,7 @@ function createKebanCore() {
     return {set,notes,verified,term,clearSchedule,unplaced,metrics,campus,start:calendar?cal.start:'',extra:verified?number(plan.extra):null,
       automatic:verified&&(set.courses.length>0||clearSchedule)&&set.grades.length>0&&!set.skipped&&!set.uncertain&&calendar};
   }
-  return {days,trim,key,number,add,round,extraColumns,supplements,approvedMetrics,parseMetrics,pointOf,performance,termCode,timePair,today,offset,weekday,week,monday,shortDate,dayNo,sections,weekList,during,groupId,status,totalName,stats,courseKind,pendingNames,scheduleLoss,clean,unique,empty,kinds,size,join,header,parseSlot,rows,parse,reconcile};
+  return {days,trim,key,number,add,round,extraColumns,supplements,approvedMetrics,parseMetrics,pointOf,performance,isMinor,termCode,timePair,today,offset,weekday,week,monday,shortDate,dayNo,sections,weekList,during,groupId,status,totalName,stats,courseKind,pendingNames,scheduleLoss,clean,unique,empty,kinds,size,join,header,parseSlot,rows,parse,reconcile};
 }
 if (typeof module==='object')module.exports=createKebanCore();
 
