@@ -1,0 +1,64 @@
+name: iOS 2.0 preview
+on:
+  push:
+    branches: [baiji/ios-2.0-preview]
+    paths: ['ios/**', '.github/workflows/ios-preview.yml', 'viewer/dist/**', 'reader.js', 'gateway.js']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shared logic and iOS assets
+        run: |
+          node --test viewer/tests/core.test.cjs viewer/tests/app.test.cjs reader.test.cjs login.test.cjs
+          python3 ios/generate_project.py
+          python3 ios/prepare_assets.py ios/build/Viewer
+          node --check ios/build/Viewer/app.js
+          swiftc ios/Sources/SchoolPages.swift ios/Tests/Checks.swift -o ios/build/route-checks
+          ios/build/route-checks
+      - name: Build iPhone device IPA (unsigned, arm64)
+        run: |
+          set -e
+          xcodebuild -project ios/Guangcai.xcodeproj -target Guangcai -configuration Release -sdk iphoneos ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CONFIGURATION_BUILD_DIR="$PWD/ios/build/device" build
+          mkdir -p ios/build/package/Payload ios/build/output
+          cp -R ios/build/device/Guangcai.app ios/build/package/Payload/
+          test -f ios/build/package/Payload/Guangcai.app/Viewer/index.html
+          file ios/build/package/Payload/Guangcai.app/Guangcai
+          (cd ios/build/package && /usr/bin/zip -qry ../output/guangcai-xueban-ios-2.0.0-preview.ipa Payload)
+          (cd ios/build/output && shasum -a 256 *.ipa > SHA256SUMS.txt)
+          unzip -t ios/build/output/*.ipa
+      - name: Build and smoke test iPhone simulator
+        run: |
+          set -e
+          xcodebuild -project ios/Guangcai.xcodeproj -target Guangcai -configuration Debug -sdk iphonesimulator CODE_SIGNING_ALLOWED=NO CONFIGURATION_BUILD_DIR="$PWD/ios/build/simulator" build
+          UDID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for values in d.values() for x in values if x["name"].startswith("iPhone") and x["isAvailable"]))')"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState unplugged --batteryLevel 100 || true
+          xcrun simctl install "$UDID" ios/build/simulator/Guangcai.app
+          xcrun simctl launch "$UDID" school.local.keban.ios --ci-smoke-test
+          CONTAINER="$(xcrun simctl get_app_container "$UDID" school.local.keban.ios data)"
+          for attempt in $(seq 1 30); do
+            if test -f "$CONTAINER/tmp/ios-smoke-ok.txt"; then break; fi
+            sleep 2
+          done
+          xcrun simctl io "$UDID" screenshot ios/build/output/ios-welcome.png
+          test "$(cat "$CONTAINER/tmp/ios-smoke-ok.txt")" = viewer-vault-welcome-ok
+      - name: Upload verified IPA, checksum and simulator screenshot
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guangcai-xueban-ios-preview
+          path: ios/build/output/
+          retention-days: 30
+      - name: Upload simulator screenshot on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-diagnostic
+          path: ios/build/output/ios-welcome.png
+          if-no-files-found: ignore
