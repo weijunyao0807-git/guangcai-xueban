@@ -7,10 +7,10 @@
 | 平台 | 下载与安装 | 说明 |
 |---|---|---|
 | Android | [稳定版 APK](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.1) | Android 9 及以上，原签名可覆盖安装，应用内更新继续使用稳定版。 |
-| Windows | [三端预览发布页](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.1-platform-preview) | Windows 10/11 x64，完整解压 ZIP 后双击 EXE。详见 [Windows 安装说明](windows/README.md)。 |
-| iOS | [三端预览发布页](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.1-platform-preview) | iOS/iPadOS 16+，真机 ARM64 未签名 IPA；请按 [iOS 安装说明](ios/README.md) 使用 AltStore Classic 与自己的免费 Apple ID 自签、每 7 天刷新。不能直接点击安装。 |
+| Windows | [Windows 2.0.1 桌面预览](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.1-windows-preview) | Windows 10/11 x64，完整解压 ZIP 后双击 EXE。详见 [Windows 安装说明](windows/README.md)。 |
+| iOS | [iOS 2.0.1 原生预览](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.1-ios-preview) | iOS/iPadOS 16+，真机 ARM64 未签名 IPA；请按 [iOS 安装说明](ios/README.md) 使用 AltStore Classic 与自己的免费 Apple ID 自签、每 7 天刷新。不能直接点击安装。 |
 
-三端预览为测试发布，不替代安卓稳定更新渠道。安装前可核对发布页 SHA256SUMS.txt。Android 已验证签名、共享测试和原生存储/下载检查；Windows 已通过真实 WebView2 及合成数据学分、课表、设置测试；iOS 已在 Xcode 26.6 真实构建未签名 IPA 并通过 iPhone 模拟器首页、存储桥 smoke。三端的真实学校账户及 iOS 免费自签安装仍需本人在设备上实测；校方记录为准。
+也可在[三端统一下载页](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.1-platform-preview)一次找到三个安装包。Windows 和 iOS 为测试发布，不替代安卓稳定更新渠道。安装前可核对发布页 SHA256SUMS.txt。Android 已验证签名、共享测试和原生存储/下载检查；Windows 已通过真实 WebView2 及合成数据学分、课表、设置测试；iOS 已在 Xcode 26.6 真实构建未签名 IPA 并通过 iPhone 模拟器首页、存储桥 smoke。三端的真实学校账户及 iOS 免费自签安装仍需本人在设备上实测；校方记录为准。
 
 ## 2.0.1 学分统计修复
 
