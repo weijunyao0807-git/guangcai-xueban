@@ -125,7 +125,7 @@ internal sealed class MainWindow: Form {
             case "login-setup":await NativeLoginSetup();break;
             case "logout":case "forget-login":await ClearSession();break;
             case "guide":System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://xxb.gdufe.edu.cn/2023/0918/c11504a195544/page.htm"){UseShellExecute=true});break;
-            case "check-update":MessageBox.Show(this,"Windows 端请从广财学伴 GitHub 页面下载新版。请保留本机数据目录，不要删除旧记录。","当前版本：2.0.0");break;
+            case "check-update":MessageBox.Show(this,"Windows 端请从广财学伴 GitHub 页面下载新版。请保留本机数据目录，不要删除旧记录。","当前版本：2.0.1");break;
         }
     }
 
@@ -345,13 +345,27 @@ internal sealed class MainWindow: Form {
             var payload=new {
                 courses=new {term="2026-2027-1",courses=new[]{new{name="测试运营管理",day=3,first=1,last=2,weeks="1-18"}}},
                 calendar=new {term="2026-2027-1",start="2026-09-07"},
-                curriculum=new {targets=new Dictionary<string,int>{{"必",3}},total=3},
-                progress=new[]{new{name="必",need=3,done=1,items=new[]{new{name="测试运营管理",credit=1,acquired=1}}}},
-                grades=new {grades=new[]{new{name="测试运营管理",score="82",credit=1}}}
+                curriculum=new {targets=new Dictionary<string,int>{{"通识课必修",51}},total=51},
+                progress=new[]{
+                    new{name="体育课必修",need=8,done=4.0,items=new[]{new{name="测试体育",credit=4.0,acquired=4.0,sub="体育类",quota=8.0}}},
+                    new{name="通识课必修",need=43,done=41.5,items=new[]{
+                        new{name="测试运营管理",credit=2.0,acquired=2.0,sub="思政二类",quota=2.0},
+                        new{name="测试课程甲",credit=17.0,acquired=17.0,sub="思政一类",quota=18.0},
+                        new{name="测试课程乙",credit=10.0,acquired=10.0,sub="外语类",quota=10.0},
+                        new{name="测试课程丙",credit=12.5,acquired=12.5,sub="综合类",quota=13.0}}}},
+                grades=new {grades=new[]{new{name="测试运营管理",score="82",credit=2}}}
             };
             await Eval(viewer,"window.receiveSchool("+J(J(payload))+",true,false)");
             string record=store.Execute("[\"read\",false]");
             if(!record.StartsWith("data:")||!record.Contains("测试运营管理"))throw new Exception("save");
+            await Eval(viewer,"document.querySelector('[data-a=\"progress\"]').click()");
+            var progressText=Decode(await Eval(viewer,"document.querySelector('#screen').innerText")) as string;
+            if(progressText==null||!progressText.Contains("5.5")||!progressText.Contains("43 学分"))throw new Exception("credit totals");
+            await Eval(viewer,"document.querySelector('[data-a=\"module:1\"]').click()");
+            var detail=Decode(await Eval(viewer,"document.querySelector('#sheet').innerText")) as string;
+            if(detail==null||!detail.Contains("41.5")||!detail.Contains("43 学分")||!detail.Contains("还差 1.5")||!detail.Contains("体育 8 学分"))throw new Exception("credit breakdown");
+            using(var stream=File.Create(Path.Combine(dir,"credit-smoke.png")))await viewer.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,stream);
+            await Eval(viewer,"document.querySelector('#sheet [data-a=\"close\"]').click()");
             await Eval(viewer,"document.querySelector('[data-a=\"table\"]').click()");
             var table=Decode(await Eval(viewer,"document.querySelector('#screen').innerText")) as string;
             if(table==null||!table.Contains("课程表")||!table.Contains("测试运营管理"))throw new Exception("table");
@@ -359,7 +373,7 @@ internal sealed class MainWindow: Form {
             await Eval(viewer,"document.querySelector('[data-a=\"settings\"]').click()");
             var sheet=Decode(await Eval(viewer,"document.querySelector('#sheet').innerText")) as string;
             if(sheet==null||!sheet.Contains("校区")||!sheet.Contains("自动登录"))throw new Exception("settings");
-            File.WriteAllText(Path.Combine(dir,"smoke-result.txt"),"PASS welcome, native vault, simulated school import, timetable, settings",Encoding.UTF8);
+            File.WriteAllText(Path.Combine(dir,"smoke-result.txt"),"PASS welcome, native vault, simulated school import, credit breakdown, timetable, settings",Encoding.UTF8);
         }catch(Exception e){File.WriteAllText(Path.Combine(dir,"smoke-result.txt"),"FAIL "+e.Message,Encoding.UTF8);Environment.ExitCode=1;}
         Close();
     }

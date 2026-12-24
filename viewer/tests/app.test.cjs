@@ -326,7 +326,7 @@ test('应用版本与 AndroidManifest 一致，更新附件只允许本仓库 re
  const xml=fs.readFileSync(path.join(__dirname,'../../AndroidManifest.xml'),'utf8');
  const java=fs.readFileSync(path.join(__dirname,'../../src/MainActivity.java'),'utf8');
  const name=xml.match(/android:versionName="([^"]+)"/)[1];
- assert.equal(name,'2.0.0');assert.match(xml,/android:versionCode="38"/);
+ assert.equal(name,'2.0.1');assert.match(xml,/android:versionCode="39"/);
  assert.ok(js.includes("const APP_VERSION='"+name+"'"));
  assert.match(java,/UPDATE_REPO="weijunyao0807-git\/guangcai-xueban"/);
  assert.ok(java.includes('UPDATE_API="https://api.github.com/repos/"+UPDATE_REPO+"/releases/latest"'));
@@ -392,10 +392,10 @@ test('应用内下载更新不跳浏览器，横幅与更新弹层显示进度�
 });
 test('设置中可手动检查更新：失败提示、已是最新与更新说明弹层',()=>{
  const p=context({encrypted:JSON.stringify({courses:[],grades:[],plans:[{name:'总学分',need:90,done:20}],autoSync:false})});
- p.click('settings');assert.match(p.sheet(),/检查更新/);assert.match(p.sheet(),/当前版本 2\.0\.0/);
+ p.click('settings');assert.match(p.sheet(),/检查更新/);assert.match(p.sheet(),/当前版本 2\.0\.1/);
  p.click('checkupdate');assert.equal(p.ctx.location.href,'https://keban.invalid/cmd/check-update');assert.match(p.el('#flash').textContent,/正在检查更新/);
  p.ctx.window.__kebanUpdate({error:'network',manual:true});assert.match(p.el('#flash').textContent,/检查更新失败/);
- p.click('checkupdate');p.ctx.window.__kebanUpdate({ok:true,manual:true});assert.match(p.el('#flash').textContent,/已是最新版本 2\.0\.0/);
+ p.click('checkupdate');p.ctx.window.__kebanUpdate({ok:true,manual:true});assert.match(p.el('#flash').textContent,/已是最新版本 2\.0\.1/);
  p.click('checkupdate');p.ctx.window.__kebanUpdate({ok:true,manual:true,version:'v1.10.2',notes:'第一行\n第二行 <script>bad</script>'});
  assert.match(p.sheet(),/发现新版本/);assert.match(p.sheet(),/v1\.10\.2/);assert.match(p.sheet(),/第一行/);assert.doesNotMatch(p.sheet(),/<script>bad/);
  assert.match(p.sheet(),/data-a="update"/);assert.match(p.sheet(),/覆盖安装/);
@@ -429,7 +429,7 @@ test('检查更新无新版本时清除过期提示，新版本缺少附件时�
  assert.doesNotMatch(p.html(),/发现新版本/);
  p.ctx.window.__kebanUpdate({ok:true,manual:false,version:'v1.11.0'});
  p.click('settings');p.ctx.window.__kebanUpdate({ok:true,manual:true});
- assert.match(p.el('#flash').textContent,/已是最新版本 2\.0\.0/);assert.doesNotMatch(p.sheet(),/发现新版本/);
+ assert.match(p.el('#flash').textContent,/已是最新版本 2\.0\.1/);assert.doesNotMatch(p.sheet(),/发现新版本/);
  p.click('checkupdate');p.ctx.window.__kebanUpdate({error:'asset',manual:true});
  assert.match(p.el('#flash').textContent,/安装包尚未上传/);
 });
@@ -613,4 +613,31 @@ test('2.0 布局保留当前页导航语义、周次边界、日期范围及校�
  p.click('times');p.click('area:fs');p.click('close');assert.match(p.html(),/佛山校区/);
  p.click('week:16');p.click('layout:list');assert.match(p.html(),/calendarList/);assert.match(p.html(),/data-a="layout:grid"/);
  p.click('progress');assert.match(p.html(),/class="progressTitle row"/);assert.match(p.html(),/主修学分 · 成绩与排名/);
+});
+
+test('通识必修51学分的分类明细43学分时，不把1.5分类缺口误当大类缺口',()=>{
+ const d=progressFixture();
+ const quotas=[['思政二类',2,2],['思政一类',18,17],['外语类',10,10],['综合类',13,12.5]];
+ d.plans=[{name:'总学分',need:51,done:41.5,items:[]},{name:'通识课必修',need:51,done:41.5,
+   items:quotas.map(([sub,quota,acquired],i)=>({name:'测试课'+i,code:'TEST'+i,sub,quota,credit:acquired,acquired}))}];
+ d.courses=[];d.grades=[];
+ const p=context({encrypted:JSON.stringify(d)});p.click('progress');p.click('module:0');
+ assert.match(p.sheet(),/还差 9.5/);
+ assert.match(p.sheet(),/已列分类合计 43 学分要求、41.5 学分已修/);
+ assert.match(p.sheet(),/分类缺口合计 1.5 学分/);
+ assert.match(p.sheet(),/尚有 8 学分要求未在分类明细中列出/);
+ assert.doesNotMatch(p.sheet(),/还差 1.5/);
+});
+
+test('体育单列时通识明细显示43学分而不把体育缺口算两次',()=>{
+ const d=progressFixture();
+ const q=[['思政二类',2,2],['思政一类',18,17],['外语类',10,10],['综合类',13,12.5]];
+ d.plans=[{name:'总学分',need:51,done:45.5,items:[]},{name:'体育课必修',need:8,done:4,items:[]},
+ {name:'通识课必修',need:51,done:41.5,items:q.map(([sub,quota,acquired],i)=>({name:'测试课'+i,code:'Q'+i,sub,quota,credit:acquired,acquired}))}];
+ d.courses=[];d.grades=[];d.combine=true;
+ const p=context({encrypted:JSON.stringify(d)});p.click('progress');p.click('module:1');
+ assert.match(p.sheet(),/41.5<\/b><\/span> \/ 43 学分/);
+ assert.match(p.sheet(),/还差 1.5/);
+ assert.match(p.sheet(),/体育 8 学分在体育必修分类单独统计/);
+ assert.doesNotMatch(p.sheet(),/还差 9.5/);
 });

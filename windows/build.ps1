@@ -1,4 +1,4 @@
-param([string]$Destination=(Join-Path $PSScriptRoot '../build/windows-2.0.0'))
+param([string]$Destination=(Join-Path $PSScriptRoot '../build/windows-2.0.1'))
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $version='1.0.4370.26'
