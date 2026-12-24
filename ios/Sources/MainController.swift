@@ -167,7 +167,7 @@ final class MainController: UIViewController, WKNavigationDelegate, WKUIDelegate
         case "logout", "forget-login": clearSession()
         case "guide":
             if let url = URL(string:"https://xxb.gdufe.edu.cn/2023/0918/c11504a195544/page.htm") { UIApplication.shared.open(url) }
-        case "check-update": nativeAlert("版本 2.0.0", "iOS 版使用已签名的 IPA 安装和续签；请从广财学伴项目获取新版，不会下载 APK。")
+        case "check-update": nativeAlert("版本 2.0.1", "iOS 版使用已签名的 IPA 安装和续签；请从广财学伴项目获取新版，不会下载 APK。")
         default: break
         }
     }

@@ -29,7 +29,7 @@ jobs:
           cp -R ios/build/device/Guangcai.app ios/build/package/Payload/
           test -f ios/build/package/Payload/Guangcai.app/Viewer/index.html
           file ios/build/package/Payload/Guangcai.app/Guangcai
-          (cd ios/build/package && /usr/bin/zip -qry ../output/guangcai-xueban-ios-2.0.0-preview.ipa Payload)
+          (cd ios/build/package && /usr/bin/zip -qry ../output/guangcai-xueban-ios-2.0.1-preview.ipa Payload)
           (cd ios/build/output && shasum -a 256 *.ipa > SHA256SUMS.txt)
           unzip -t ios/build/output/*.ipa
       - name: Build and smoke test iPhone simulator

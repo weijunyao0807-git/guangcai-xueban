@@ -30,7 +30,7 @@ add(1,"PBXProject",f"attributes = {{ LastSwiftUpdateCheck = 1600; LastUpgradeChe
 for n,name in [(50,"Debug"),(51,"Release")]:
     add(n,"XCBuildConfiguration",f"name = {name}; buildSettings = {{ SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 16.0; SWIFT_VERSION = 5.0; CLANG_ENABLE_MODULES = YES; ENABLE_USER_SCRIPT_SANDBOXING = NO; }};")
 for n,name in [(52,"Debug"),(53,"Release")]:
-    settings='PRODUCT_NAME = Guangcai; PRODUCT_BUNDLE_IDENTIFIER = school.local.keban.ios; INFOPLIST_FILE = Info.plist; GENERATE_INFOPLIST_FILE = NO; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 2.0.0; TARGETED_DEVICE_FAMILY = "1,2"; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; SWIFT_VERSION = 5.0; IPHONEOS_DEPLOYMENT_TARGET = 16.0; ENABLE_USER_SCRIPT_SANDBOXING = NO;'
+    settings='PRODUCT_NAME = Guangcai; PRODUCT_BUNDLE_IDENTIFIER = school.local.keban.ios; INFOPLIST_FILE = Info.plist; GENERATE_INFOPLIST_FILE = NO; CURRENT_PROJECT_VERSION = 2; MARKETING_VERSION = 2.0.1; TARGETED_DEVICE_FAMILY = "1,2"; ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; SWIFT_VERSION = 5.0; IPHONEOS_DEPLOYMENT_TARGET = 16.0; ENABLE_USER_SCRIPT_SANDBOXING = NO;'
     if name=="Debug": settings+=' SWIFT_OPTIMIZATION_LEVEL = "-Onone";'
     add(n,"XCBuildConfiguration",f"name = {name}; buildSettings = {{ {settings} }};")
 add(40,"XCConfigurationList",f"buildConfigurations = {arr([50,51])}; defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;")
