@@ -614,3 +614,17 @@ test('2.0 布局保留当前页导航语义、周次边界、日期范围及校�
  p.click('week:16');p.click('layout:list');assert.match(p.html(),/calendarList/);assert.match(p.html(),/data-a="layout:grid"/);
  p.click('progress');assert.match(p.html(),/class="progressTitle row"/);assert.match(p.html(),/主修学分 · 成绩与排名/);
 });
+
+test('通识必修51学分的分类明细43学分时，不把1.5分类缺口误当大类缺口',()=>{
+ const d=progressFixture();
+ const quotas=[['思政二类',2,2],['思政一类',18,17],['外语类',10,10],['综合类',13,12.5]];
+ d.plans=[{name:'总学分',need:51,done:41.5,items:[]},{name:'通识课必修',need:51,done:41.5,
+   items:quotas.map(([sub,quota,acquired],i)=>({name:'测试课'+i,code:'TEST'+i,sub,quota,credit:acquired,acquired}))}];
+ d.courses=[];d.grades=[];
+ const p=context({encrypted:JSON.stringify(d)});p.click('progress');p.click('module:0');
+ assert.match(p.sheet(),/还差 9.5/);
+ assert.match(p.sheet(),/已列分类合计 43 学分要求、41.5 学分已修/);
+ assert.match(p.sheet(),/分类缺口合计 1.5 学分/);
+ assert.match(p.sheet(),/尚有 8 学分要求未在分类明细中列出/);
+ assert.doesNotMatch(p.sheet(),/还差 1.5/);
+});

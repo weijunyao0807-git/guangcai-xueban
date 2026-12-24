@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#f3f4f8">
 <meta name="description" content="广财学伴 · 在本机查看学期课表、主修学分和学业成绩。">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-sZ/PTuM4ACA+OrGzFO6giD1AJ+LzF6gCTC8CSXdUdRo=' 'sha256-Yeom1/BRPq8Jrp0KOqu+55GC6atu/j6KWj/1sLoiPcY='; img-src data:; style-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-sZ/PTuM4ACA+OrGzFO6giD1AJ+LzF6gCTC8CSXdUdRo=' 'sha256-tjd9I3Sddt1nauxLDa/Fp5VNK2tRPYXGt8oSbWnleFU='; img-src data:; style-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <meta name="client" content="web">
 <title>广财学伴</title>
 <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImEiIHgyPSIuODUiIHkyPSIxIj48c3RvcCBzdG9wLWNvbG9yPSIjNDVjMWZmIi8+PHN0b3Agb2Zmc2V0PSIuNyIgc3RvcC1jb2xvcj0iIzA4N2FmYSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzE2NjBlZiIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxyZWN0IHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiByeD0iMjYiIGZpbGw9InVybCgjYSkiLz48cGF0aCBmaWxsPSIjYjlmM2ZmIiBkPSJNMTcgNDhxMTYtMSAzMCAxMHYyMlEzMSA2OSAxNyA2OXpNODMgNDhRNjcgNDcgNTMgNTh2MjJxMTYtMTEgMzAtMTF6Ii8+PHBhdGggZmlsbD0id2hpdGUiIGQ9Im0xNiAzNCAzNC0xNSAzNCAxNS0zNCAxNnpNMTcgNDhxMTcgMCAzMCAxMHYxNlEzMyA2NSAxNyA2NVoiLz48cGF0aCBmaWxsPSIjZTBmY2ZmIiBkPSJNODMgNDhRNjYgNDggNTMgNTh2MTZxMTQtOSAzMC05WiIvPjwvc3ZnPgo=">
@@ -1844,11 +1844,22 @@ function moduleView(i){
   if(r.state!=='在修'||r.items.length!==1||r.credit==null)continue;
   const sub=counts.get(r.items[0].sub);if(sub)sub.taking=K.round(sub.taking+r.credit);
  }
+ // The curriculum target may include requirements missing from the detailed progress table.
+ const subNeed=K.add([...counts.values()].map(v=>v.need));
+ const subDone=K.add([...counts.values()].map(v=>v.done));
+ const subGap=K.add([...counts.values()].map(v=>Math.max(0,K.round(v.need-v.done))));
+ const extraNeed=K.round(m.need-subNeed),extraDone=K.round(m.done-subDone);
+ const coverage=counts.size&&(extraNeed!==0||extraDone!==0||subGap!==m.remaining)
+   ? '<p class="hint">已列分类合计 '+subNeed+' 学分要求、'+subDone+' 学分已修；分类缺口合计 '+subGap+' 学分。'+
+     (extraNeed>0?'尚有 '+extraNeed+' 学分要求未在分类明细中列出。':extraNeed<0?'分类明细要求超过大类总要求 '+(-extraNeed)+' 学分。':'')+
+     (extraDone!==0?'明细与教务已修合计相差 '+Math.abs(extraDone)+' 学分。':'')+
+     '请以培养方案和教务认定为准，不能仅按分类缺口判断。</p>':'';
  const currentItems=new Set(m.current.flatMap(r=>r.items));
  const rows=done=>items.filter(x=>!currentItems.has(x)&&(x.acquired>0)===done).map(x=>`<div class="simple${done?' creditRow earned':''}"><div class="grow"><b>${e(x.name)}</b><small>${e(x.sub)}　${e(x.code)}</small></div><span>${done?x.acquired:x.credit} 学分</span></div>`).join('');
  sheet(m.name,`<div class="heroNumber"><span class="earned">已修 <b>${m.done}</b></span> / ${m.need} 学分　${m.remaining?'还差 '+m.remaining:'已修满'}</div>
  ${creditTrack(m)}<div class="creditMeta"><span class="earned">已修 ${m.done} 学分</span><span class="taking">在修 ${m.thisTerm.missing?'学分待核':m.thisTerm.studying+' 学分'}</span></div>
  ${[...counts].map(([n,v])=>`<div class="row subquota"><b>${e(n)}</b><span><span class="earned">已修 ${v.done}</span> / ${v.need}　${v.taking?'<span class="taking subTaking">在修 '+v.taking+'</span>　':''}${v.need>v.done?'缺 '+K.round(v.need-v.done):'已满'}</span></div>`).join('')}
+ ${coverage}
  ${m.current.length?'<h3>本学期 · '+m.current.length+' 门</h3>'+semesterRows(m.current)+'<p class="hint">在修 '+(m.thisTerm.missing?'学分待核':m.thisTerm.studying+' 学分')+'，尚未抵扣缺口。</p>':''}
  ${items.length?`<h3>其他已获学分</h3>${rows(true)||'<p>暂无记录</p>'}${rows(false)?'<h3>尚未获得学分</h3><p class="hint">包括备选课。请按模块限选规则判断哪些课需要修读。</p>'+rows(false):''}`:
  m.rows.filter(g=>!m.current.some(x=>x.grades.includes(g))).map(g=>simpleRow('grade:'+db.grades.indexOf(g),g.name,g.term,g.credit+' 学分','earned')).join('')||'<p class="hint">暂未导入这一分类的课程明细。</p>'}

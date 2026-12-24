@@ -644,11 +644,22 @@ function moduleView(i){
   if(r.state!=='在修'||r.items.length!==1||r.credit==null)continue;
   const sub=counts.get(r.items[0].sub);if(sub)sub.taking=K.round(sub.taking+r.credit);
  }
+ // The curriculum target may include requirements missing from the detailed progress table.
+ const subNeed=K.add([...counts.values()].map(v=>v.need));
+ const subDone=K.add([...counts.values()].map(v=>v.done));
+ const subGap=K.add([...counts.values()].map(v=>Math.max(0,K.round(v.need-v.done))));
+ const extraNeed=K.round(m.need-subNeed),extraDone=K.round(m.done-subDone);
+ const coverage=counts.size&&(extraNeed!==0||extraDone!==0||subGap!==m.remaining)
+   ? '<p class="hint">已列分类合计 '+subNeed+' 学分要求、'+subDone+' 学分已修；分类缺口合计 '+subGap+' 学分。'+
+     (extraNeed>0?'尚有 '+extraNeed+' 学分要求未在分类明细中列出。':extraNeed<0?'分类明细要求超过大类总要求 '+(-extraNeed)+' 学分。':'')+
+     (extraDone!==0?'明细与教务已修合计相差 '+Math.abs(extraDone)+' 学分。':'')+
+     '请以培养方案和教务认定为准，不能仅按分类缺口判断。</p>':'';
  const currentItems=new Set(m.current.flatMap(r=>r.items));
  const rows=done=>items.filter(x=>!currentItems.has(x)&&(x.acquired>0)===done).map(x=>`<div class="simple${done?' creditRow earned':''}"><div class="grow"><b>${e(x.name)}</b><small>${e(x.sub)}　${e(x.code)}</small></div><span>${done?x.acquired:x.credit} 学分</span></div>`).join('');
  sheet(m.name,`<div class="heroNumber"><span class="earned">已修 <b>${m.done}</b></span> / ${m.need} 学分　${m.remaining?'还差 '+m.remaining:'已修满'}</div>
  ${creditTrack(m)}<div class="creditMeta"><span class="earned">已修 ${m.done} 学分</span><span class="taking">在修 ${m.thisTerm.missing?'学分待核':m.thisTerm.studying+' 学分'}</span></div>
  ${[...counts].map(([n,v])=>`<div class="row subquota"><b>${e(n)}</b><span><span class="earned">已修 ${v.done}</span> / ${v.need}　${v.taking?'<span class="taking subTaking">在修 '+v.taking+'</span>　':''}${v.need>v.done?'缺 '+K.round(v.need-v.done):'已满'}</span></div>`).join('')}
+ ${coverage}
  ${m.current.length?'<h3>本学期 · '+m.current.length+' 门</h3>'+semesterRows(m.current)+'<p class="hint">在修 '+(m.thisTerm.missing?'学分待核':m.thisTerm.studying+' 学分')+'，尚未抵扣缺口。</p>':''}
  ${items.length?`<h3>其他已获学分</h3>${rows(true)||'<p>暂无记录</p>'}${rows(false)?'<h3>尚未获得学分</h3><p class="hint">包括备选课。请按模块限选规则判断哪些课需要修读。</p>'+rows(false):''}`:
  m.rows.filter(g=>!m.current.some(x=>x.grades.includes(g))).map(g=>simpleRow('grade:'+db.grades.indexOf(g),g.name,g.term,g.credit+' 学分','earned')).join('')||'<p class="hint">暂未导入这一分类的课程明细。</p>'}
