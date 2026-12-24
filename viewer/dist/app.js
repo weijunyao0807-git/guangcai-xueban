@@ -2,7 +2,7 @@
 'use strict';
 const K=createKebanCore(), native=document.querySelector('meta[name=client]').content==='android';
 // 与 AndroidManifest.xml 的 versionName 保持一致（测试会校验）。
-const APP_VERSION='2.0.0';
+const APP_VERSION='2.0.1';
 const $=s=>document.querySelector(s);
 const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={
@@ -469,8 +469,8 @@ function gradeList(){
  const list=db.grades.map((g,i)=>({g,i})).filter(({g})=>matches(g)).sort((a,b)=>b.g.term.localeCompare(a.g.term));
  const sum=K.add(list.filter(({g})=>counted.has(g)).map(({g})=>g.credit));
  let last=null;
- return `<div class="row totals"><span>${list.length} 条记录</span><span>计入成绩统计 <b>${sum}</b> 学分</span></div>`+ (list.map(({g,i})=>{
- const status=K.status(g.score),note=g.ignore?'不计入':s.conflicts.has(K.groupId(g))?'学分冲突':status==='pending'?'待确认':status==='fail'?'未通过':counted.has(g)?'':'重复课程';
+ return `<div class="row totals"><span>${list.length} 条记录</span><span>计入主修成绩统计 <b>${sum}</b> 学分</span></div>`+ (list.map(({g,i})=>{
+ const status=K.status(g.score),note=g.ignore?'不计入':K.isMinor(g)?'辅修，不计入主修':s.conflicts.has(K.groupId(g))?'学分冲突':status==='pending'?'待确认':status==='fail'?'未通过':counted.has(g)?'':'重复课程';
  const heading=last!==g.term?'<h3 class="term">'+e(g.term||'学期未标注')+'</h3>':'';last=g.term;
  return heading+act('grade:'+i,`<div class="grow"><b>${e(g.name)}</b><small class="gmeta">${g.type?`<span>${e(g.type)}</span>`:''}<span>${g.credit} 学分</span></small></div><strong class="${screenshot?'':note?'warnText':'earned'}">${screenshot?'•••':e(g.score)}${!screenshot&&note?'<small>'+note+'</small>':''}</strong>${icon('right',16)}`,'simple');
  }).join('')||blank(db.grades.length?'没有匹配的课程':'还没有成绩',db.grades.length?'resetFilter':'sync',db.grades.length?'查看全部':'登录或导入'));
@@ -659,6 +659,7 @@ function moduleView(i){
  sheet(m.name,`<div class="heroNumber"><span class="earned">已修 <b>${m.done}</b></span> / ${m.need} 学分　${m.remaining?'还差 '+m.remaining:'已修满'}</div>
  ${creditTrack(m)}<div class="creditMeta"><span class="earned">已修 ${m.done} 学分</span><span class="taking">在修 ${m.thisTerm.missing?'学分待核':m.thisTerm.studying+' 学分'}</span></div>
  ${[...counts].map(([n,v])=>`<div class="row subquota"><b>${e(n)}</b><span><span class="earned">已修 ${v.done}</span> / ${v.need}　${v.taking?'<span class="taking subTaking">在修 '+v.taking+'</span>　':''}${v.need>v.done?'缺 '+K.round(v.need-v.done):'已满'}</span></div>`).join('')}
+ ${m.separateSportNeed?'<p class="hint">培养方案通识必修共 '+m.curriculumNeed+' 学分，其中体育 '+m.separateSportNeed+' 学分在体育必修分类单独统计。此处显示其余 '+m.need+' 学分，不重复计算。</p>':''}
  ${coverage}
  ${m.current.length?'<h3>本学期 · '+m.current.length+' 门</h3>'+semesterRows(m.current)+'<p class="hint">在修 '+(m.thisTerm.missing?'学分待核':m.thisTerm.studying+' 学分')+'，尚未抵扣缺口。</p>':''}
  ${items.length?`<h3>其他已获学分</h3>${rows(true)||'<p>暂无记录</p>'}${rows(false)?'<h3>尚未获得学分</h3><p class="hint">包括备选课。请按模块限选规则判断哪些课需要修读。</p>'+rows(false):''}`:
