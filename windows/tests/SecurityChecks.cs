@@ -6,6 +6,8 @@ internal static class SecurityChecks {
     static int count;
     static void Check(bool ok){if(!ok)throw new Exception("assert "+(count+1));count++;}
     static void Main(string[] args){
+        Check(SchoolFailure.Message(500).Contains("繁忙"));Check(SchoolFailure.Message(503)!=null);Check(SchoolFailure.Message(429)!=null);
+        foreach(int code in new[]{0,200,302,400,401,403,404})Check(SchoolFailure.Message(code)==null);
         var direct=SchoolPages.DIRECT;var gateway="https://sec.gdufe.edu.cn/webvpn/AAA=/BBB=/jsxsd/";
         Check(SchoolPages.Trusted(direct));Check(SchoolPages.Trusted(gateway));
         foreach(string u in new[]{"http://sec.gdufe.edu.cn/","https://sec.gdufe.edu.cn.evil.invalid/","https://sec.gdufe.edu.cn@evil.invalid/","https://evil@sec.gdufe.edu.cn/","https://sec.gdufe.edu.cn:444/","https://sec.gdufe.edu.cn\\@evil.invalid/"})Check(!SchoolPages.Trusted(u));

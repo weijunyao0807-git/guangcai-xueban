@@ -1,0 +1,22 @@
+/* Desktop-only layout; the original Android/iOS styles remain unchanged. */
+.windows-client{font-family:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif}
+.windows-client button:hover:not(:disabled){filter:brightness(.97)}
+.windows-client #flash{max-width:min(560px,calc(100vw - 48px))}
+@media(min-width:860px){
+ .windows-client .navwrap,.windows-client #screen{width:min(calc(100% - 64px),1480px)}
+ .windows-client #screen:not(:has(.welcome)){padding-top:24px}
+ .windows-client .welcomePanel{width:min(100%,980px);display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);align-items:stretch;border-radius:26px}
+ .windows-client .welcomeScene{height:auto;min-height:450px;background-position:66% center;background-size:cover}
+ .windows-client .welcomeScene:after{background:linear-gradient(90deg,transparent 72%,#ffffff1c)}
+ .windows-client .welcomeBody{padding:36px 38px 28px;align-self:center}
+ .windows-client .appIcon{margin:0 auto 12px}
+ .windows-client .dashboard{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:20px}
+ .windows-client .hero{height:190px}
+ .windows-client .weekcard{--slotWidth:65px;--slotHeight:clamp(32px,calc((100vh - 235px)/12),60px)}
+ .windows-client .weekgrid .lessonblock{font-size:.86rem}
+ .windows-client dialog{max-width:min(680px,calc(100vw - 64px));max-height:88vh}
+}
+@media(min-width:1300px){
+ .windows-client .navwrap,.windows-client #screen{width:min(calc(100% - 96px),1480px)}
+ .windows-client .dashboard{gap:24px}
+}

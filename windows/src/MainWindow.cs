@@ -31,6 +31,13 @@ internal sealed class MainWindow: Form {
     WebView2 portal;
     Panel portalPanel;
     Label status;
+    Panel failurePanel;
+    Button retryButton;
+    readonly Timer retryTimer=new Timer{Interval=500};
+    bool schoolFailurePending;
+    string lastSchoolFailure="";
+    DateTime schoolRetryAfter=DateTime.MinValue;
+    int probedNavigation=-1;
     readonly Timer poll=new Timer{Interval=700};
     readonly string gateway,reader,loginScript;
     bool busy,hidden,vpn,navActive,tryingLogin,loginSent,closing,sessionClearing,viewerStarted;
@@ -55,7 +62,8 @@ internal sealed class MainWindow: Form {
         poll.Tick+=async delegate{await Scan();};
         Shown+=async delegate {await InitViewer();};
         Activated+=async delegate {if(viewerStarted&&!smoke)await Eval(viewer,"window.__kebanResume&&window.__kebanResume()");};
-        FormClosing+=delegate{closing=true;generation++;poll.Stop();};
+        FormClosing+=delegate{closing=true;generation++;poll.Stop();retryTimer.Stop();};
+        retryTimer.Tick+=delegate{RefreshRetryButton();};
     }
     static string J(object o){return RecordStore.Json.Serialize(o);}
     static Dictionary<string,object> Dict(object o){return o as Dictionary<string,object>;}
@@ -117,7 +125,7 @@ internal sealed class MainWindow: Form {
         switch(cmd) {
             case "web-auto":case "direct-auto":await OpenSchool(cmd=="web-auto",false);break;
             case "auto-web":case "auto-direct":
-                if(portal==null&&DateTime.UtcNow-lastAuto>TimeSpan.FromMinutes(10)&&(store.HasSession||store.Login()!=null)){
+                if(portal==null&&failurePanel==null&&!schoolFailurePending&&DateTime.UtcNow>=schoolRetryAfter&&DateTime.UtcNow-lastAuto>TimeSpan.FromMinutes(10)&&(store.HasSession||store.Login()!=null)){
                     lastAuto=DateTime.UtcNow;await OpenSchool(cmd=="auto-web",true);
                 }
                 break;
@@ -125,7 +133,7 @@ internal sealed class MainWindow: Form {
             case "login-setup":await NativeLoginSetup();break;
             case "logout":case "forget-login":await ClearSession();break;
             case "guide":System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://xxb.gdufe.edu.cn/2023/0918/c11504a195544/page.htm"){UseShellExecute=true});break;
-            case "check-update":MessageBox.Show(this,"Windows 端请从广财学伴 GitHub 页面下载新版。请保留本机数据目录，不要删除旧记录。","当前版本：2.0.1");break;
+            case "check-update":MessageBox.Show(this,"Windows 端请从广财学伴 GitHub 页面下载新版。请保留本机数据目录，不要删除旧记录。","当前版本：2.0.2");break;
         }
     }
 
@@ -156,14 +164,17 @@ internal sealed class MainWindow: Form {
         EndPortal();await OpenSchool(true,false);
     }
     async Task OpenSchool(bool useVPN,bool background) {
-        if(closing||sessionClearing)return;
+        if(closing||sessionClearing||schoolFailurePending)return;
+        if(background&&(failurePanel!=null||DateTime.UtcNow<schoolRetryAfter))return;
+        if(DateTime.UtcNow<schoolRetryAfter){ShowSchoolFailureCard(lastSchoolFailure,useVPN);return;}
+        CloseSchoolFailureCard();
         if(portal!=null) {
             if(!background)Reveal("校方页面已打开");
             return;
         }
         hidden=background;vpn=useVPN;root=null;parts.Clear();plan=new SyncPlan();scans=dashScans=0;
         tryingLogin=loginSent=busy=navActive=false;notBefore=DateTime.UtcNow;
-        portalNav=0;loginNonce=loginUrl=null;
+        portalNav=0;probedNavigation=-1;loginNonce=loginUrl=null;
         int id=++generation;
         var w=new WebView2{Dock=DockStyle.Fill};
         portal=w;
@@ -189,11 +200,7 @@ internal sealed class MainWindow: Form {
                 if(busy&&plan.CanSubmit)plan.Observed(new HashSet<string>(parts.Keys),plan.Target);
                 loginNonce=loginUrl=null;
             };
-            c.NavigationCompleted+=(o,e)=>{
-                if(id!=generation)return;
-                navActive=false;notBefore=DateTime.UtcNow.AddMilliseconds(350);
-                if(!e.IsSuccess&&e.WebErrorStatus!=CoreWebView2WebErrorStatus.OperationCanceled){if(status!=null)status.Text="连接失败；可换入口或离线导入。";}
-            };
+            c.NavigationCompleted+=(o,e)=>HandleSchoolNavigation(id,e);
             c.FrameNavigationStarting+=(o,e)=>{if(!SchoolPages.Trusted(e.Uri)&&e.Uri!="about:blank")e.Cancel=true;};
             c.NewWindowRequested+=(o,e)=>{e.Handled=true;if(SchoolPages.Trusted(e.Uri))c.Navigate(e.Uri);};
             c.ServerCertificateErrorDetected+=(o,e)=>{e.Action=CoreWebView2ServerCertificateErrorAction.Cancel;};
@@ -210,7 +217,76 @@ internal sealed class MainWindow: Form {
                 }catch{}
             };
             c.Navigate(vpn?SchoolPages.VPN:SchoolPages.DIRECT);poll.Start();
-        }catch{if(id==generation){EndPortal();var ignored=Notice("无法连接学校，原记录已保留。");}}
+        }catch{if(id==generation)QueueSchoolFailure("暂时无法连接学校，请检查网络后稍后重试。");}
+    }
+    void HandleSchoolNavigation(int id,CoreWebView2NavigationCompletedEventArgs e){
+        if(id!=generation||closing)return;
+        navActive=false;notBefore=DateTime.UtcNow.AddMilliseconds(350);
+        string friendly=SchoolFailure.Message(e.HttpStatusCode);
+        if(friendly!=null){QueueSchoolFailure(friendly);return;}
+        if(!e.IsSuccess&&e.WebErrorStatus!=CoreWebView2WebErrorStatus.OperationCanceled)
+            QueueSchoolFailure("暂时无法连接学校，请检查网络或校方系统后稍后重试。");
+    }
+    void QueueSchoolFailure(string message){
+        if(closing||schoolFailurePending)return;
+        // Invalidate already-dispatched reads/login work before leaving the failing page.
+        schoolFailurePending=true;generation++;poll.Stop();loginNonce=loginUrl=null;
+        lastAuto=DateTime.UtcNow;schoolRetryAfter=DateTime.UtcNow.AddSeconds(30);lastSchoolFailure=message;
+        bool wasHidden=hidden,wasVPN=vpn;
+        if(portalPanel!=null)portalPanel.Visible=false;
+        BeginInvoke((Action)(async delegate{
+            if(closing)return;
+            EndPortal();schoolFailurePending=false;
+            await VerifyFlag(false);
+            if(wasHidden)await Notice(message+" 已保留本机记录。");
+            else ShowSchoolFailureCard(message,wasVPN);
+        }));
+    }
+    void CloseSchoolFailureCard(){
+        retryTimer.Stop();retryButton=null;
+        if(failurePanel!=null){Controls.Remove(failurePanel);failurePanel.Dispose();failurePanel=null;}
+        viewer.BringToFront();
+    }
+    void RefreshRetryButton(){
+        if(retryButton==null)return;
+        int left=Math.Max(0,(int)Math.Ceiling((schoolRetryAfter-DateTime.UtcNow).TotalSeconds));
+        retryButton.Enabled=left==0;retryButton.BackColor=left==0?Color.FromArgb(8,120,245):Color.FromArgb(230,234,241);retryButton.ForeColor=left==0?Color.White:Color.FromArgb(82,97,121);retryButton.Text=left==0?"重新连接":"稍后重试（"+left+" 秒）";
+        if(left==0)retryTimer.Stop();
+    }
+    void ShowSchoolFailureCard(string detail,bool useVPN){
+        if(closing)return;
+        CloseSchoolFailureCard();
+        var panel=new Panel{Dock=DockStyle.Fill,BackColor=Color.FromArgb(244,246,250),AutoScroll=true};
+        var card=new Panel{BackColor=Color.White,Width=640,Height=310};
+        var body=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(28,23,28,22),ColumnCount=1,RowCount=5};
+        body.RowStyles.Add(new RowStyle(SizeType.Absolute,48));
+        body.RowStyles.Add(new RowStyle(SizeType.Absolute,48));
+        body.RowStyles.Add(new RowStyle(SizeType.Absolute,62));
+        body.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        body.RowStyles.Add(new RowStyle(SizeType.Absolute,50));
+        var emblem=new Label{Text="!",ForeColor=Color.FromArgb(8,120,245),Font=new Font(Font.FontFamily,29,FontStyle.Bold),AutoSize=true,Anchor=AnchorStyles.None};
+        var title=new Label{Text=detail.Contains("繁忙")||detail.Contains("请求过多")?"教务系统繁忙":"教务系统暂时无法连接",Font=new Font(Font.FontFamily,21,FontStyle.Bold),ForeColor=Color.FromArgb(26,41,66),Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter};
+        var explanation=new Label{Text=detail,Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,ForeColor=Color.FromArgb(82,97,121)};
+        var note=new Label{Text="本机已有课表、成绩和学分记录不受影响。应用已暂停本次同步，不会连续自动重试。",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,ForeColor=Color.FromArgb(82,97,121)};
+        var actions=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.LeftToRight,WrapContents=false};
+        var back=Button("返回首页",async delegate{CloseSchoolFailureCard();await VerifyFlag(false);});back.AutoSize=false;back.Width=125;back.Height=40;
+        retryButton=Button("稍后重试",async delegate{if(DateTime.UtcNow<schoolRetryAfter)return;CloseSchoolFailureCard();await OpenSchool(useVPN,false);});
+        retryButton.AutoSize=false;retryButton.Width=175;retryButton.Height=40;retryButton.BackColor=Color.FromArgb(8,120,245);retryButton.ForeColor=Color.White;
+        actions.Controls.Add(back);actions.Controls.Add(retryButton);
+        actions.Resize+=delegate{actions.Padding=new Padding(Math.Max(0,(actions.ClientSize.Width-324)/2),0,0,0);};
+        body.Controls.Add(emblem,0,0);body.Controls.Add(title,0,1);body.Controls.Add(explanation,0,2);body.Controls.Add(note,0,3);body.Controls.Add(actions,0,4);
+        card.Controls.Add(body);panel.Controls.Add(card);
+        card.SizeChanged+=delegate{
+            using(var outline=new System.Drawing.Drawing2D.GraphicsPath()){
+                const int r=22;int w=card.Width,h=card.Height;
+                outline.AddArc(0,0,r,r,180,90);outline.AddArc(w-r,0,r,r,270,90);
+                outline.AddArc(w-r,h-r,r,r,0,90);outline.AddArc(0,h-r,r,r,90,90);outline.CloseFigure();
+                var oldRegion=card.Region;card.Region=new Region(outline);if(oldRegion!=null)oldRegion.Dispose();
+            }
+        };
+        Action layout=delegate{card.Width=Math.Max(400,Math.Min(640,panel.ClientSize.Width-44));card.Left=Math.Max(18,(panel.ClientSize.Width-card.Width)/2);card.Top=Math.Max(20,(panel.ClientSize.Height-card.Height)/2);};
+        panel.Resize+=delegate{layout();};failurePanel=panel;Controls.Add(panel);panel.BringToFront();layout();
+        RefreshRetryButton();if(!retryButton.Enabled)retryTimer.Start();
     }
     void Reveal(string message) {
         if(portalPanel==null)return;
@@ -271,6 +347,14 @@ internal sealed class MainWindow: Form {
         int id=generation,nav=portalNav;
         busy=true;
         try {
+            // Some school proxies deliver a Tomcat error document with a 200 status.
+            // Only inspect its heading, never export the exception body or credentials.
+            if(probedNavigation!=nav){
+                probedNavigation=nav;
+                string error=await Eval(portal,SchoolFailure.Probe);
+                if(id!=generation||portal==null||nav!=portalNav||portal.CoreWebView2.Source!=url)return;
+                if(error=="true"){QueueSchoolFailure(SchoolFailure.Message(500));return;}
+            }
             string academic=SchoolPages.Root(url);
             if(academic==null){
                 if(root!=null){root=null;parts.Clear();plan=new SyncPlan();}
@@ -337,11 +421,36 @@ internal sealed class MainWindow: Form {
         portal.CoreWebView2.Navigate(destination);notBefore=DateTime.UtcNow.AddSeconds(1);
     }
     async Task Fail(string message){EndPortal();await VerifyFlag(false);await Notice(message);}
+    async Task SmokeSchoolFailure(string record){
+        // Real WebView2 navigation against a test-only HTTPS virtual response. No school or external requests.
+        var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(dir,"error-test-profile"));
+        var w=new WebView2{Dock=DockStyle.Fill};var panel=new Panel{Dock=DockStyle.Fill};panel.Controls.Add(w);Controls.Add(panel);panel.BringToFront();
+        portal=w;portalPanel=panel;hidden=false;vpn=true;int id=++generation;
+        await w.EnsureCoreWebView2Async(env);var c=w.CoreWebView2;Configure(c,false);
+        c.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
+        c.WebResourceRequested+=(o,e)=>{var bytes=Encoding.UTF8.GetBytes("<html><h1>HTTP Status 500 -</h1><p>Synthetic Tomcat exception</p></html>");e.Response=env.CreateWebResourceResponse(new MemoryStream(bytes),500,"Internal Server Error","Content-Type: text/html");};
+        c.NavigationCompleted+=(o,e)=>HandleSchoolNavigation(id,e);
+        navActive=true;navStarted=DateTime.UtcNow;poll.Start();c.Navigate("https://keban-smoke.invalid/");
+        for(int i=0;i<120&&failurePanel==null;i++)await Task.Delay(100);
+        if(failurePanel==null||poll.Enabled||portal!=null||retryButton==null||retryButton.Enabled||schoolFailurePending)throw new Exception("HTTP 500 not handled");
+        if(!lastSchoolFailure.Contains("教务系统繁忙")||store.Execute("[\"read\",false]")!=record)throw new Exception("error preserves records");
+        using(var image=new Bitmap(failurePanel.Width,failurePanel.Height)){failurePanel.DrawToBitmap(image,new Rectangle(Point.Empty,image.Size));image.Save(Path.Combine(dir,"school-error-smoke.png"));}
+        schoolRetryAfter=DateTime.UtcNow.AddSeconds(-1);RefreshRetryButton();if(!retryButton.Enabled)throw new Exception("retry did not re-enable");
+        CloseSchoolFailureCard();
+    }
     async Task SmokeTest() {
         try{
             // Use a separate test-only profile; do not access the school or real records.
             var initial=Decode(await Eval(viewer,"document.querySelector('#screen').innerText")) as string;
             if(initial==null||!initial.Contains("广财学伴")||!initial.Contains("登录并同步全部")||initial.Contains("无法安全读取"))throw new Exception("welcome");
+            Width=1600;await Task.Delay(500);
+            var desktopLayout=Decode(await Eval(viewer,"document.documentElement.classList.contains('windows-client')&&getComputedStyle(document.querySelector('.welcomePanel')).display==='grid'&&document.documentElement.scrollWidth<=innerWidth")) as bool?;
+            if(desktopLayout!=true)throw new Exception("desktop welcome layout "+await Eval(viewer,"JSON.stringify({width:innerWidth,scroll:document.documentElement.scrollWidth,display:getComputedStyle(document.querySelector('.welcomePanel')).display,desktop:document.documentElement.className})"));
+            using(var stream=File.Create(Path.Combine(dir,"welcome-wide.png")))await viewer.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,stream);
+            Width=760;await Task.Delay(450);
+            if(!Object.Equals(Decode(await Eval(viewer,"document.documentElement.scrollWidth<=innerWidth&&getComputedStyle(document.querySelector('.welcomePanel')).display!=='grid'")),true))throw new Exception("narrow welcome layout");
+            using(var stream=File.Create(Path.Combine(dir,"welcome-narrow.png")))await viewer.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,stream);
+            Width=1140;await Task.Delay(300);
             var payload=new {
                 courses=new {term="2026-2027-1",courses=new[]{new{name="测试运营管理",day=3,first=1,last=2,weeks="1-18"}}},
                 calendar=new {term="2026-2027-1",start="2026-09-07"},
@@ -373,7 +482,8 @@ internal sealed class MainWindow: Form {
             await Eval(viewer,"document.querySelector('[data-a=\"settings\"]').click()");
             var sheet=Decode(await Eval(viewer,"document.querySelector('#sheet').innerText")) as string;
             if(sheet==null||!sheet.Contains("校区")||!sheet.Contains("自动登录"))throw new Exception("settings");
-            File.WriteAllText(Path.Combine(dir,"smoke-result.txt"),"PASS welcome, native vault, simulated school import, credit breakdown, timetable, settings",Encoding.UTF8);
+            await SmokeSchoolFailure(record);
+            File.WriteAllText(Path.Combine(dir,"smoke-result.txt"),"PASS welcome, native vault, simulated school import, credit breakdown, timetable, settings, actual WebView2 HTTP 500, cooldown and retained records",Encoding.UTF8);
         }catch(Exception e){File.WriteAllText(Path.Combine(dir,"smoke-result.txt"),"FAIL "+e.Message,Encoding.UTF8);Environment.ExitCode=1;}
         Close();
     }
