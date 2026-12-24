@@ -10,7 +10,7 @@
 | 我的设备 | 下载入口 | 安装教程 |
 |---|---|---|
 | 🤖 安卓手机（Android 9+） | [Android 2.0.2 正式版](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.2) | [安卓教程](docs/Android.md) |
-| 💻 Windows 电脑（10/11，64 位） | [Windows 2.0.2 桌面预览](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.2-windows-preview) | [电脑教程](docs/Windows.md) |
+| 💻 Windows 电脑（10/11，64 位） | [EXE 安装包](https://github.com/weijunyao0807-git/guangcai-xueban/releases/download/v2.0.2-windows-preview/guangcai-xueban-windows-2.0.2-preview-x64-setup.exe) · [ZIP 便携版](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.2-windows-preview) | [电脑教程](docs/Windows.md) |
 | 🍎 iPhone / iPad（iOS/iPadOS 16+） | [iOS 2.0.1 原生预览](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.1-ios-preview) | [苹果教程（必须先签名）](docs/iOS.md) |
 
 [全部平台和历史版本](https://github.com/weijunyao0807-git/guangcai-xueban/releases)
