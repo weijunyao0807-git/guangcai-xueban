@@ -13,7 +13,7 @@
 | 💻 Windows 电脑（10/11，64 位） | [Windows 2.0.1 桌面预览](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.1-windows-preview) | [电脑教程](docs/Windows.md) |
 | 🍎 iPhone / iPad（iOS/iPadOS 16+） | [iOS 2.0.1 原生预览](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.1-ios-preview) | [苹果教程（必须先签名）](docs/iOS.md) |
 
-[三端下载汇总](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.1-platform-preview) · [所有历史版本](https://github.com/weijunyao0807-git/guangcai-xueban/releases)
+[全部平台和历史版本](https://github.com/weijunyao0807-git/guangcai-xueban/releases)
 
 > **苹果用户注意：** IPA 是已经编译好的苹果安装包，但目前是未签名版本。通过 Safari、微信点文件只能下载，不能直接安装。请看苹果教程，用自己的 Apple ID 在 AltStore Classic 上签名后安装。Windows 与 iOS 都是预览版。
 
