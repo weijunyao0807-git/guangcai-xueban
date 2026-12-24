@@ -4,7 +4,7 @@
 
 ## 1. 下载并安装
 
-1. 进入 [Android 下载页](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.1)，下载 `guangcai-xueban-2.0.1.apk`。
+1. 进入 [Android 下载页](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.2)，下载 `guangcai-xueban-2.0.2.apk`。
 2. 在下载记录或文件管理里找到 APK，点一下安装。若手机提示需要允许这个下载来源安装应用，确认文件来自本仓库后，再按手机提示操作。
 3. 已经安装过广财学伴的同学可以直接覆盖升级，没必要先卸载。卸载会丢失本机数据。
 4. 安装完成，打开「广财学伴」。

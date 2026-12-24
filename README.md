@@ -9,7 +9,7 @@
 
 | 我的设备 | 下载入口 | 安装教程 |
 |---|---|---|
-| 🤖 安卓手机（Android 9+） | [Android 2.0.1 正式版](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.1) | [安卓教程](docs/Android.md) |
+| 🤖 安卓手机（Android 9+） | [Android 2.0.2 正式版](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.2) | [安卓教程](docs/Android.md) |
 | 💻 Windows 电脑（10/11，64 位） | [Windows 2.0.1 桌面预览](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.1-windows-preview) | [电脑教程](docs/Windows.md) |
 | 🍎 iPhone / iPad（iOS/iPadOS 16+） | [iOS 2.0.1 原生预览](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.1-ios-preview) | [苹果教程（必须先签名）](docs/iOS.md) |
 
@@ -42,7 +42,9 @@
 - 学校的人机验证、二次认证由本人操作，不绕过。若教务页面有变更或读取结果不完整，需人工核对；不能保证每次同步都成功。
 - 不要共享账号、验证码、完整登录地址和含姓名学号的截图。本机记录与校方结果不一致时，以学校为准。
 
-## 🧪 2.0.1 版本状态
+## 🧪 版本状态
+
+Android 2.0.2 新增一次性三端发布公告；Windows 和 iOS 仍为 2.0.1 预览版。
 
 修复了通识必修与体育学分重复计入差额、辅修误计主修等问题。
 
@@ -52,7 +54,7 @@
 | Windows | 真实桌面 WebView2、合成数据同步、课表、学分、57 项原生安全检查 | 真实教务登录 |
 | iOS | Mac 真机 ARM64 IPA 编译、模拟器首页启动及存储检查 | 自签安装到真实 iPhone、真实教务登录 |
 
-108 项共享与 iOS 资源逻辑测试通过。所有已发布安装包均核对 SHA-256，校验文件在各版本的下载页面。测试通过不等于所有设备都能安装，遇到问题请按使用教程排查。
+109 项共享与 iOS 资源逻辑测试通过；Android 2.0.2 公告通过静态检查和原签名 APK 构建，尚需在真实安卓设备复核弹窗表现。所有已发布安装包均核对 SHA-256，校验文件在各版本的下载页面。测试通过不等于所有设备都能安装，遇到问题请按使用教程排查。
 
 ## 🛠️ 开发与反馈
 
@@ -60,4 +62,4 @@
 - [Android 使用说明（历史详细版）](广财学伴-使用说明.md) · [Windows 构建说明](windows/README.md) · [iOS 构建说明](ios/README.md)
 - [提交问题（Issues）](https://github.com/weijunyao0807-git/guangcai-xueban/issues)：说明使用的平台、系统版本、安装包版本，以及在哪一步失败。截图请遮住姓名、学号、成绩、验证码等个人信息。
 
-本项目为个人制作的非官方工具，与学校官方系统无隶属关系。源码公开，暂未指定开源许可证。
+本项目为个人制作的非官方工具，与学校官方系统无隶属关系。免费使用，不以盈利为目的。源码公开，欢迎借助 AI 提出改进、提交 Issues 或 Pull Request；暂未指定开源许可证。

@@ -6,10 +6,10 @@
 <meta name="theme-color" content="#f3f4f8">
 <meta name="description" content="广财学伴 · 在本机查看学期课表、主修学分和学业成绩。">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-rwhVW41je0gILEt6sRO8/K3U6DHgDzufjVEXxbURHvw=' 'sha256-/cK/ZihLeAne7IB++YkGsVA6wMKQ2+PJDrEKEAYX2v4='; img-src data:; style-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-rwhVW41je0gILEt6sRO8/K3U6DHgDzufjVEXxbURHvw=' 'sha256-Kgq4xdOBve25qopAue+8xaJMCm+9iEUYNnSedNZY2gY='; img-src data:; style-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
 <meta name="client" content="web">
 <title>广财学伴</title>
-<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImEiIHgyPSIuODUiIHkyPSIxIj48c3RvcCBzdG9wLWNvbG9yPSIjNDVjMWZmIi8+PHN0b3Agb2Zmc2V0PSIuNyIgc3RvcC1jb2xvcj0iIzA4N2FmYSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzE2NjBlZiIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxyZWN0IHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiByeD0iMjYiIGZpbGw9InVybCgjYSkiLz48cGF0aCBmaWxsPSIjYjlmM2ZmIiBkPSJNMTcgNDhxMTYtMSAzMCAxMHYyMlEzMSA2OSAxNyA2OXpNODMgNDhRNjcgNDcgNTMgNTh2MjJxMTYtMTEgMzAtMTF6Ii8+PHBhdGggZmlsbD0id2hpdGUiIGQ9Im0xNiAzNCAzNC0xNSAzNCAxNS0zNCAxNnpNMTcgNDhxMTcgMCAzMCAxMHYxNlEzMyA2NSAxNyA2NVoiLz48cGF0aCBmaWxsPSIjZTBmY2ZmIiBkPSJNODMgNDhRNjYgNDggNTMgNTh2MTZxMTQtOSAzMC05WiIvPjwvc3ZnPgo=">
+<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImEiIHgyPSIuODUiIHkyPSIxIj48c3RvcCBzdG9wLWNvbG9yPSIjNDVjMWZmIi8+PHN0b3Agb2Zmc2V0PSIuNyIgc3RvcC1jb2xvcj0iIzA4N2FmYSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzE2NjBlZiIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxyZWN0IHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiByeD0iMjYiIGZpbGw9InVybCgjYSkiLz48cGF0aCBmaWxsPSIjYjlmM2ZmIiBkPSJNMTcgNDhxMTYtMSAzMCAxMHYyMlEzMSA2OSAxNyA2OXpNODMgNDhRNjcgNDcgNTMgNTh2MjJxMTYtMTEgMzAtMTF6Ii8+PHBhdGggZmlsbD0id2hpdGUiIGQ9Im0xNiAzNCAzNC0xNSAzNCAxNS0zNCAxNnpNMTcgNDhxMTcgMCAzMCAxMHYxNlEzMyA2NSAxNyA2NVoiLz48cGF0aCBmaWxsPSIjZTBmY2ZmIiBkPSJNODMgNDhRNjYgNDggNTMgNTh2MTZxMTQtOSAzMC05WiIvPjwvc3ZnPg0K">
 <style>*{box-sizing:border-box}
 :root{font:16px/1.48 -apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI","PingFang SC","MiSans","Microsoft YaHei",sans-serif;--ink:#171d2a;--blue:#0878f5;--muted:#697486;--line:#e8ebf1;--bg:#f4f6fa;--white:#fff;color:var(--ink);background:var(--bg);font-synthesis:weight;letter-spacing:.01em;-webkit-tap-highlight-color:transparent;font-variant-numeric:tabular-nums}
 body{margin:0;min-height:100vh}body:has(dialog[open]){overflow:hidden}
@@ -1217,7 +1217,7 @@ if (typeof module==='object')module.exports=createKebanCore();
 'use strict';
 const K=createKebanCore(), native=document.querySelector('meta[name=client]').content==='android';
 // 与 AndroidManifest.xml 的 versionName 保持一致（测试会校验）。
-const APP_VERSION='2.0.1';
+const APP_VERSION='2.0.2';
 const $=s=>document.querySelector(s);
 const e=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={
@@ -1426,7 +1426,7 @@ function top(){
   const p=existing.querySelector('.navPill');if(p)p.style.transform=`translateX(${cur*100}%)`;
   const tools=bar.querySelector('.navtools');if(tools)tools.innerHTML=toolsHtml;return;
  }
- bar.innerHTML=`<div class="navwrap">${act('home','<img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImEiIHgyPSIuODUiIHkyPSIxIj48c3RvcCBzdG9wLWNvbG9yPSIjNDVjMWZmIi8+PHN0b3Agb2Zmc2V0PSIuNyIgc3RvcC1jb2xvcj0iIzA4N2FmYSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzE2NjBlZiIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxyZWN0IHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiByeD0iMjYiIGZpbGw9InVybCgjYSkiLz48cGF0aCBmaWxsPSIjYjlmM2ZmIiBkPSJNMTcgNDhxMTYtMSAzMCAxMHYyMlEzMSA2OSAxNyA2OXpNODMgNDhRNjcgNDcgNTMgNTh2MjJxMTYtMTEgMzAtMTF6Ii8+PHBhdGggZmlsbD0id2hpdGUiIGQ9Im0xNiAzNCAzNC0xNSAzNCAxNS0zNCAxNnpNMTcgNDhxMTcgMCAzMCAxMHYxNlEzMyA2NSAxNyA2NVoiLz48cGF0aCBmaWxsPSIjZTBmY2ZmIiBkPSJNODMgNDhRNjYgNDggNTMgNTh2MTZxMTQtOSAzMC05WiIvPjwvc3ZnPgo=" width="36" height="36" alt="">广财学伴','brand')}
+ bar.innerHTML=`<div class="navwrap">${act('home','<img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImEiIHgyPSIuODUiIHkyPSIxIj48c3RvcCBzdG9wLWNvbG9yPSIjNDVjMWZmIi8+PHN0b3Agb2Zmc2V0PSIuNyIgc3RvcC1jb2xvcj0iIzA4N2FmYSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzE2NjBlZiIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxyZWN0IHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiByeD0iMjYiIGZpbGw9InVybCgjYSkiLz48cGF0aCBmaWxsPSIjYjlmM2ZmIiBkPSJNMTcgNDhxMTYtMSAzMCAxMHYyMlEzMSA2OSAxNyA2OXpNODMgNDhRNjcgNDcgNTMgNTh2MjJxMTYtMTEgMzAtMTF6Ii8+PHBhdGggZmlsbD0id2hpdGUiIGQ9Im0xNiAzNCAzNC0xNSAzNCAxNS0zNCAxNnpNMTcgNDhxMTcgMCAzMCAxMHYxNlEzMyA2NSAxNyA2NVoiLz48cGF0aCBmaWxsPSIjZTBmY2ZmIiBkPSJNODMgNDhRNjYgNDggNTMgNTh2MTZxMTQtOSAzMC05WiIvPjwvc3ZnPg0K" width="36" height="36" alt="">广财学伴','brand')}
  <nav aria-label="主要功能">${navHtml}</nav>
  <div class="navtools">${toolsHtml}</div></div>`;
 }
@@ -1813,7 +1813,7 @@ function welcome(){
   <div class="welcomePanel">
    <div class="welcomeScene" aria-hidden="true"></div>
    <div class="welcomeBody">
-    <img class="appIcon" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImEiIHgyPSIuODUiIHkyPSIxIj48c3RvcCBzdG9wLWNvbG9yPSIjNDVjMWZmIi8+PHN0b3Agb2Zmc2V0PSIuNyIgc3RvcC1jb2xvcj0iIzA4N2FmYSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzE2NjBlZiIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxyZWN0IHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiByeD0iMjYiIGZpbGw9InVybCgjYSkiLz48cGF0aCBmaWxsPSIjYjlmM2ZmIiBkPSJNMTcgNDhxMTYtMSAzMCAxMHYyMlEzMSA2OSAxNyA2OXpNODMgNDhRNjcgNDcgNTMgNTh2MjJxMTYtMTEgMzAtMTF6Ii8+PHBhdGggZmlsbD0id2hpdGUiIGQ9Im0xNiAzNCAzNC0xNSAzNCAxNS0zNCAxNnpNMTcgNDhxMTcgMCAzMCAxMHYxNlEzMyA2NSAxNyA2NVoiLz48cGF0aCBmaWxsPSIjZTBmY2ZmIiBkPSJNODMgNDhRNjYgNDggNTMgNTh2MTZxMTQtOSAzMC05WiIvPjwvc3ZnPgo=" alt="" width="74" height="74">
+    <img class="appIcon" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDAgMTAwIj48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImEiIHgyPSIuODUiIHkyPSIxIj48c3RvcCBzdG9wLWNvbG9yPSIjNDVjMWZmIi8+PHN0b3Agb2Zmc2V0PSIuNyIgc3RvcC1jb2xvcj0iIzA4N2FmYSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzE2NjBlZiIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxyZWN0IHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiByeD0iMjYiIGZpbGw9InVybCgjYSkiLz48cGF0aCBmaWxsPSIjYjlmM2ZmIiBkPSJNMTcgNDhxMTYtMSAzMCAxMHYyMlEzMSA2OSAxNyA2OXpNODMgNDhRNjcgNDcgNTMgNTh2MjJxMTYtMTEgMzAtMTF6Ii8+PHBhdGggZmlsbD0id2hpdGUiIGQ9Im0xNiAzNCAzNC0xNSAzNCAxNS0zNCAxNnpNMTcgNDhxMTcgMCAzMCAxMHYxNlEzMyA2NSAxNyA2NVoiLz48cGF0aCBmaWxsPSIjZTBmY2ZmIiBkPSJNODMgNDhRNjYgNDggNTMgNTh2MTZxMTQtOSAzMC05WiIvPjwvc3ZnPg0K" alt="" width="74" height="74">
     <h1>广财学伴</h1>
     <p class="welcomeLead">${native?'登录后自动同步课表与学业进度':'导入自己的课表、学分和学业成绩'}</p>
     ${updateBanner()}

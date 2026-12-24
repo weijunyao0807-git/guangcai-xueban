@@ -82,7 +82,10 @@ public final class MainActivity extends Activity {
     volatile boolean updateBusy,updateManualAfter,viewerReady;
     volatile String updateUrl,pendingUpdate;
     boolean resumed,verificationPending,showUpdateAfterLookup;
-    android.app.AlertDialog credentialDialog;
+    android.app.AlertDialog credentialDialog, platformAnnouncement;
+    private static final String ANNOUNCEMENT_KEY="multiplatform-release-20261224";
+    private static final String PROJECT_URL="https://github.com/"+UPDATE_REPO;
+
     final android.content.SharedPreferences.OnSharedPreferenceChangeListener downloadListener=(prefs,key)->{
         if("state".equals(key)||"progress".equals(key)||"message".equals(key))refreshDownload();
     };
@@ -247,6 +250,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();
         resumed=true;
+        showPlatformAnnouncement();
         if(getIntent()!=null&&getIntent().getBooleanExtra("showUpdateSheet",false)){showUpdateAfterLookup=true;getIntent().removeExtra("showUpdateSheet");}
         UpdateDownloadService.cleanOld(this);
         android.content.SharedPreferences savedDownload=UpdateDownloadService.prefs(this);
@@ -274,6 +278,80 @@ public final class MainActivity extends Activity {
         resumed=false;
         if(login!=null&&!hiddenSync)login.onBackground();
         super.onStop();
+    }
+    // Platform news is bundled, not fetched, and shown once per installation.
+    // Store the version-independent notice key only after the actual dialog is shown.
+    private void showPlatformAnnouncement(){
+        android.content.SharedPreferences prefs=getSharedPreferences("announcements",MODE_PRIVATE);
+        if(disposed||isFinishing()||platformAnnouncement!=null||prefs.getBoolean(ANNOUNCEMENT_KEY,false))return;
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(px(18),px(14),px(18),px(14));
+        GradientDrawable bg=new GradientDrawable();bg.setColor(0xfff7f8fb);bg.setCornerRadius(px(24));panel.setBackground(bg);
+        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView mark=new ImageView(this);mark.setImageResource(getResources().getIdentifier("logo","drawable",getPackageName()));
+        mark.setContentDescription("广财学伴");header.addView(mark,new LinearLayout.LayoutParams(px(42),px(42)));
+        TextView title=text("三端都来了！",20,INK);title.setGravity(Gravity.START);title.setTypeface(null,android.graphics.Typeface.BOLD);
+        header.addView(title,new LinearLayout.LayoutParams(0,WRAP,1));
+        TextView close=button("×",false,v->{if(platformAnnouncement!=null)platformAnnouncement.dismiss();});
+        close.setTextSize(24);close.setContentDescription("关闭公告");header.addView(close,new LinearLayout.LayoutParams(px(44),px(44)));
+        panel.addView(header,new LinearLayout.LayoutParams(MATCH,WRAP));
+        TextView sub=text("广财学伴 · 更新公告 2.0.2",13,MUTED);sub.setGravity(Gravity.START);
+        panel.addView(sub,new LinearLayout.LayoutParams(MATCH,WRAP));
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(true);
+        LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(0,px(8),0,px(8));scroll.addView(body);
+        announcementParagraph(body,"大家好！现在除了安卓端，Windows 电脑端和 iPhone / iPad 端也已经打通并发布预览版啦。按自己的设备选对应安装包即可。");
+        announcementCard(body,"🤖 Android · 2.0.2 正式版","Android 9 及以上。下载 APK 后直接安装，旧用户覆盖升级即可，不用卸载。",
+            UPDATE_PAGE,PROJECT_URL+"/blob/main/docs/Android.md");
+        announcementCard(body,"💻 Windows · 2.0.1 预览版","Windows 10/11 64 位。下载 ZIP，完整解压后双击 GuangcaiXueban.exe。需要 WebView2 运行环境。",
+            PROJECT_URL+"/releases/tag/v2.0.1-windows-preview",PROJECT_URL+"/blob/main/docs/Windows.md");
+        announcementCard(body,"🍎 iPhone / iPad · 2.0.1 预览版","iOS/iPadOS 16 及以上。IPA 不能直接在浏览器安装，需要按教程使用 AltStore Classic 和自己的 Apple ID 自签，免费签名一般需每 7 天刷新。尚需真实设备验证。",
+            PROJECT_URL+"/releases/tag/v2.0.1-ios-preview",PROJECT_URL+"/blob/main/docs/iOS.md");
+        announcementHeading(body,"🔄 下载后怎么同步？");
+        announcementParagraph(body,"打开广财学伴，点击「登录并同步全部」，用自己的学校账号登录。校外优先使用 WebVPN，验证码等按学校页面提示操作。等待同步结束后即可查看课表、成绩和学业进度。各平台详细操作见上方教程。");
+        announcementHeading(body,"💡 源码公开，欢迎一起改进");
+        announcementParagraph(body,"项目源代码已在 GitHub 公开。欢迎大家借助 AI 阅读代码、提出新功能或修复问题，并通过 Issues 或 Pull Request 分享改进，共同把广财学伴做得更好。");
+        body.addView(button("查看源码 · GitHub",true,v->openAnnouncementLink(PROJECT_URL)),new LinearLayout.LayoutParams(MATCH,WRAP));
+        announcementHeading(body,"ℹ️ 关于广财学伴");
+        announcementParagraph(body,"本软件是个人制作的非官方教务辅助工具，与广东财经大学官方无隶属关系。免费使用，不以盈利为目的。教务数据以学校官方系统为准；请勿公开账号、密码、验证码或个人成绩。");
+        int viewport=Math.min(px(500),Math.max(px(140),getResources().getDisplayMetrics().heightPixels-px(220)));
+        panel.addView(scroll,new LinearLayout.LayoutParams(MATCH,viewport));
+        TextView foot=text("上下滑动查看完整公告 · 关闭后不再弹出",12,MUTED);foot.setGravity(Gravity.CENTER);
+        panel.addView(foot,new LinearLayout.LayoutParams(MATCH,WRAP));
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setView(panel).create();
+        platformAnnouncement=dialog;
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.setOnDismissListener(d->{platformAnnouncement=null;});
+        dialog.show();
+        if(dialog.getWindow()!=null){
+            dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+            int width=Math.min(px(470),getResources().getDisplayMetrics().widthPixels-px(28));
+            dialog.getWindow().setLayout(width,WRAP);
+        }
+        prefs.edit().putBoolean(ANNOUNCEMENT_KEY,true).commit();
+    }
+    private void announcementHeading(LinearLayout body,String label){
+        TextView h=text(label,16,INK);h.setGravity(Gravity.START);h.setTypeface(null,android.graphics.Typeface.BOLD);
+        h.setPadding(px(4),px(14),px(4),px(4));body.addView(h,new LinearLayout.LayoutParams(MATCH,WRAP));
+    }
+    private void announcementParagraph(LinearLayout body,String label){
+        TextView p=text(label,14,MUTED);p.setGravity(Gravity.START);p.setLineSpacing(px(3),1);
+        p.setPadding(px(4),px(2),px(4),px(8));body.addView(p,new LinearLayout.LayoutParams(MATCH,WRAP));
+    }
+    private void announcementCard(LinearLayout body,String heading,String description,String download,String tutorialUrl){
+        LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(px(12),px(10),px(12),px(10));
+        GradientDrawable shape=new GradientDrawable();shape.setColor(Color.WHITE);shape.setCornerRadius(px(16));card.setBackground(shape);
+        announcementHeading(card,heading);announcementParagraph(card,description);
+        LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams first=new LinearLayout.LayoutParams(0,WRAP,1);first.setMarginEnd(px(6));
+        row.addView(button("下载页面",true,v->openAnnouncementLink(download)),first);
+        row.addView(button("安装教程",false,v->openAnnouncementLink(tutorialUrl)),new LinearLayout.LayoutParams(0,WRAP,1));card.addView(row);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(MATCH,WRAP);lp.bottomMargin=px(10);body.addView(card,lp);
+    }
+    private void openAnnouncementLink(String projectLink){
+        // Only explicit, bundled public project links; never load them in a school WebView.
+        if(!Arrays.asList(PROJECT_URL,UPDATE_PAGE,PROJECT_URL+"/releases/tag/v2.0.1-windows-preview",PROJECT_URL+"/releases/tag/v2.0.1-ios-preview",PROJECT_URL+"/blob/main/docs/Android.md",PROJECT_URL+"/blob/main/docs/Windows.md",PROJECT_URL+"/blob/main/docs/iOS.md").contains(projectLink))return;
+        try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(projectLink)));}
+        catch(ActivityNotFoundException e){Toast.makeText(this,"请用浏览器打开 GitHub 仓库",Toast.LENGTH_LONG).show();}
     }
     private void showGuide(){
         try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(GUIDE)));}
@@ -1173,6 +1251,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onDestroy(){
         UpdateDownloadService.prefs(this).unregisterOnSharedPreferenceChangeListener(downloadListener);
+        if(platformAnnouncement!=null)platformAnnouncement.dismiss();
         if(credentialDialog!=null)credentialDialog.dismiss();
         disposed=true;savedAccount="";savedSecret="";closePortal();storage.shutdown();root.removeView(app);app.destroy();super.onDestroy();
     }

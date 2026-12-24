@@ -326,7 +326,7 @@ test('应用版本与 AndroidManifest 一致，更新附件只允许本仓库 re
  const xml=fs.readFileSync(path.join(__dirname,'../../AndroidManifest.xml'),'utf8');
  const java=fs.readFileSync(path.join(__dirname,'../../src/MainActivity.java'),'utf8');
  const name=xml.match(/android:versionName="([^"]+)"/)[1];
- assert.equal(name,'2.0.1');assert.match(xml,/android:versionCode="39"/);
+ assert.equal(name,'2.0.2');assert.match(xml,/android:versionCode="40"/);
  assert.ok(js.includes("const APP_VERSION='"+name+"'"));
  assert.match(java,/UPDATE_REPO="weijunyao0807-git\/guangcai-xueban"/);
  assert.ok(java.includes('UPDATE_API="https://api.github.com/repos/"+UPDATE_REPO+"/releases/latest"'));
@@ -392,10 +392,10 @@ test('应用内下载更新不跳浏览器，横幅与更新弹层显示进度�
 });
 test('设置中可手动检查更新：失败提示、已是最新与更新说明弹层',()=>{
  const p=context({encrypted:JSON.stringify({courses:[],grades:[],plans:[{name:'总学分',need:90,done:20}],autoSync:false})});
- p.click('settings');assert.match(p.sheet(),/检查更新/);assert.match(p.sheet(),/当前版本 2\.0\.1/);
+ p.click('settings');assert.match(p.sheet(),/检查更新/);assert.match(p.sheet(),/当前版本 2\.0\.2/);
  p.click('checkupdate');assert.equal(p.ctx.location.href,'https://keban.invalid/cmd/check-update');assert.match(p.el('#flash').textContent,/正在检查更新/);
  p.ctx.window.__kebanUpdate({error:'network',manual:true});assert.match(p.el('#flash').textContent,/检查更新失败/);
- p.click('checkupdate');p.ctx.window.__kebanUpdate({ok:true,manual:true});assert.match(p.el('#flash').textContent,/已是最新版本 2\.0\.1/);
+ p.click('checkupdate');p.ctx.window.__kebanUpdate({ok:true,manual:true});assert.match(p.el('#flash').textContent,/已是最新版本 2\.0\.2/);
  p.click('checkupdate');p.ctx.window.__kebanUpdate({ok:true,manual:true,version:'v1.10.2',notes:'第一行\n第二行 <script>bad</script>'});
  assert.match(p.sheet(),/发现新版本/);assert.match(p.sheet(),/v1\.10\.2/);assert.match(p.sheet(),/第一行/);assert.doesNotMatch(p.sheet(),/<script>bad/);
  assert.match(p.sheet(),/data-a="update"/);assert.match(p.sheet(),/覆盖安装/);
@@ -429,7 +429,7 @@ test('检查更新无新版本时清除过期提示，新版本缺少附件时�
  assert.doesNotMatch(p.html(),/发现新版本/);
  p.ctx.window.__kebanUpdate({ok:true,manual:false,version:'v1.11.0'});
  p.click('settings');p.ctx.window.__kebanUpdate({ok:true,manual:true});
- assert.match(p.el('#flash').textContent,/已是最新版本 2\.0\.1/);assert.doesNotMatch(p.sheet(),/发现新版本/);
+ assert.match(p.el('#flash').textContent,/已是最新版本 2\.0\.2/);assert.doesNotMatch(p.sheet(),/发现新版本/);
  p.click('checkupdate');p.ctx.window.__kebanUpdate({error:'asset',manual:true});
  assert.match(p.el('#flash').textContent,/安装包尚未上传/);
 });
@@ -640,4 +640,24 @@ test('体育单列时通识明细显示43学分而不把体育缺口算两次',(
  assert.match(p.sheet(),/还差 1.5/);
  assert.match(p.sheet(),/体育 8 学分在体育必修分类单独统计/);
  assert.doesNotMatch(p.sheet(),/还差 9.5/);
+});
+
+test('Android 三端公告只在首次展示，独立持久化关闭状态，并用外部浏览器打开固定项目链接',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const java=fs.readFileSync(path.join(__dirname,'../../src/MainActivity.java'),'utf8');
+ const start=java.indexOf('private void showPlatformAnnouncement(){'),end=java.indexOf('private void showGuide(){',start);
+ assert.ok(start>0&&end>start);
+ const notice=java.slice(start,end);
+ assert.match(java,/resumed=true;\s*showPlatformAnnouncement\(\)/);
+ assert.match(notice,/getSharedPreferences\("announcements",MODE_PRIVATE\)/);
+ assert.match(notice,/prefs.getBoolean\(ANNOUNCEMENT_KEY,false\)\)return/);
+ assert.ok(notice.indexOf('dialog.show();')<notice.indexOf('prefs.edit().putBoolean(ANNOUNCEMENT_KEY,true).commit();'));
+ assert.match(notice,/button\("×",false,v->\{if\(platformAnnouncement!=null\)platformAnnouncement.dismiss\(\);\}/);
+ assert.match(notice,/ScrollView scroll/);
+ assert.match(notice,/免费使用，不以盈利为目的/);
+ assert.match(notice,/非官方/);
+ assert.match(notice,/源码公开/);
+ for(const path of ['docs/Android.md','docs/Windows.md','docs/iOS.md','/releases/tag/v2.0.1-windows-preview','/releases/tag/v2.0.1-ios-preview'])assert.ok(notice.includes(path));
+ assert.match(notice,/Intent.ACTION_VIEW,Uri.parse\(projectLink\)/);
+ assert.match(java,/if\(platformAnnouncement!=null\)platformAnnouncement.dismiss\(\);\s*if\(credentialDialog/);
 });
