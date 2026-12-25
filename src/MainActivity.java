@@ -63,7 +63,7 @@ public final class MainActivity extends Activity {
         {"1 / 4 · 找到入口","在上方学校页面找到「通用业务」一栏，点击「教务系统」。页面只有一个教务链接时，应用会自动帮你点开。"},
         {"2 / 4 · 完成登录","登录页会自动弹出学伴登录框：输入学号和密码，勾选「自动登录」后账号密码加密存在本机，下次同步会自动登录；验证码或二次验证按页面提示完成。"},
         {"3 / 4 · 自动同步","登录成功后不用再点任何东西，也不要关闭页面，应用会自动进入学业页面并读取课表、成绩、学分。开启自动登录与自动同步后，下次打开应用会自动完成这些步骤。"},
-        {"4 / 4 · 查看结果","底部提示同步完成后即可查看。若找不到入口，点右上角「换入口」，或回首页重新点「同步全部」。"}
+        {"4 / 4 · 查看结果","底部提示同步完成后即可查看。若认证卡住，点「换入口」；校外优先 WebVPN，校内可试校园网。若系统浏览器也打不开校方网页，稍后再试；旧课表仍可离线查看。"}
     };
     TextView status,host,go,reason,advice,failureAdvice;
     ProgressBar loading;
@@ -78,7 +78,8 @@ public final class MainActivity extends Activity {
     LoginPanel login;
     boolean allowQuick,schoolReady,remembered,autoTried,showManualOnLogin,loginLoaded,pendingAuto,pendingAutoVPN;
     String lastCenter,sessionCenter;
-    boolean resuming,hiddenSync;
+    boolean resuming,hiddenSync,casFallbackTried;
+    long casTransitionSince;
     volatile boolean updateBusy,updateManualAfter,viewerReady;
     volatile String updateUrl,pendingUpdate;
     boolean resumed,verificationPending,showUpdateAfterLookup;
@@ -300,7 +301,7 @@ public final class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(true);
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(0,px(8),0,px(8));scroll.addView(body);
         announcementParagraph(body,"大家好！现在除了安卓端，Windows 电脑端和 iPhone / iPad 端也已经打通并发布预览版啦。按自己的设备选对应安装包即可。");
-        announcementCard(body,"🤖 Android · 2.0.3 正式版","Android 9 及以上。下载 APK 后直接安装，旧用户覆盖升级即可，不用卸载。",
+        announcementCard(body,"🤖 Android · 2.0.4 正式版","Android 9 及以上。下载 APK 后直接安装，旧用户覆盖升级即可，不用卸载。",
             UPDATE_PAGE,PROJECT_URL+"/blob/main/docs/Android.md");
         announcementCard(body,"💻 Windows · 2.0.1 预览版","Windows 10/11 64 位。下载 ZIP，完整解压后双击 GuangcaiXueban.exe。需要 WebView2 运行环境。",
             PROJECT_URL+"/releases/tag/v2.0.1-windows-preview",PROJECT_URL+"/blob/main/docs/Windows.md");
@@ -356,6 +357,12 @@ public final class MainActivity extends Activity {
     private void showGuide(){
         try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(GUIDE)));}
         catch(ActivityNotFoundException e){Toast.makeText(this,"请用浏览器查看广财教务部的校外访问指南",Toast.LENGTH_LONG).show();}
+    }
+    private void openSchoolInBrowser(boolean vpn){
+        // Only the public landing page goes to the browser; never export cookies,
+        // credentials, a CAS service/ticket, or any current authentication URL.
+        try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(vpn?SchoolPages.VPN:SchoolPages.DIRECT)));}
+        catch(ActivityNotFoundException e){Toast.makeText(this,"请使用系统浏览器打开校方入口。",Toast.LENGTH_LONG).show();}
     }
     private static boolean updateUrlAllowed(String url){
         if(url==null||url.length()>500||!url.startsWith(UPDATE_DOWNLOAD)||!url.endsWith(".apk"))return false;
@@ -758,9 +765,32 @@ public final class MainActivity extends Activity {
         releaseLogin();allowQuick=false;status.setText(message);
         if(stageLabel!=null)stageLabel.setText("请按校方页面提示登录或验证");
     }
+    private void waitForCasRedirect(WebView target,String url,int id){
+        if(casTransitionSince==0)casTransitionSince=android.os.SystemClock.elapsedRealtime();
+        stageLabel.setText("正在连接统一身份认证…");
+        status.setText("正在打开学校登录页。如未跳转，可点击校方页面中的链接。");
+        // onPageFinished cancels the normal WebView load timeout. This trampoline loads
+        // successfully even when its inline JavaScript never takes the next navigation.
+        final String destination=SchoolPages.casTransitionTarget(url);
+        if(!casFallbackTried&&destination!=null){
+            timer.postDelayed(()->{
+                if(id!=epoch||portal!=target||failed||!url.equals(target.getUrl()))return;
+                casFallbackTried=true;
+                stageLabel.setText("正在重新打开学校认证页…");
+                target.loadUrl(destination);
+            },2000);
+        }
+        long remaining=Math.max(0L,15000L-(android.os.SystemClock.elapsedRealtime()-casTransitionSince));
+        timer.postDelayed(()->{
+            if(id!=epoch||portal!=target||failed||!url.equals(target.getUrl()))return;
+            showFailure("统一身份认证跳转超时。请重新打开校方入口，或切换校园网 / WebVPN。");
+        },remaining);
+    }
     private void stageReady(WebView target,String url,int id){
         if(id!=epoch||portal!=target||failed||!url.equals(target.getUrl())||login!=null)return;
         schoolReady=true;
+        if(SchoolPages.casTransition(url)){waitForCasRedirect(target,url,id);return;}
+        casTransitionSince=0;
         if(advice!=null)advice.setVisibility(View.GONE);
         if(SchoolPages.readable(url)){
             stageLabel.setText("已进入教务系统，正在自动读取学业信息…");
@@ -797,11 +827,9 @@ public final class MainActivity extends Activity {
             });
         }else if(hiddenSync&&SchoolPages.passwordPage(url)){
             requireVerification("自动同步需要重新验证，请点「完成校方验证」");
-        }else if(!url.contains("/frontend_static/frontend/login/")){
+        }else{
             stageLabel.setText("请按校方页面提示登录或验证");
             status.setText("请在上方校方页面输入账号和密码完成登录。");
-        }else{
-            stageLabel.setText("正在连接统一身份认证…");
         }
     }
     private boolean retryEntry(){
@@ -831,7 +859,7 @@ public final class MainActivity extends Activity {
             if(hiddenSync&&!hidden)closePortal();else return;
         }
         if(!legacyHandled||shield!=null||disposed)return;
-        failed=false;usingVPN=vpn;followedLink=false;dashboardPolls=0;hiddenSync=hidden;verificationPending=false;
+        failed=false;casFallbackTried=false;casTransitionSince=0;usingVPN=vpn;followedLink=false;dashboardPolls=0;hiddenSync=hidden;verificationPending=false;
         allowQuick=true;schoolReady=false;autoTried=false;showManualOnLogin=false;lastCenter=null;if(!loginLoaded)loadLogin();
         resuming=remembered&&sessionCenter!=null&&sessionCenter.equals(SchoolPages.center(sessionCenter))&&
             sessionCenter.startsWith(vpn?SchoolPages.VPN:SchoolPages.DIRECT);
@@ -960,16 +988,22 @@ public final class MainActivity extends Activity {
         tools.setVisibility(View.GONE);
         overlay.addView(bottom,new LinearLayout.LayoutParams(MATCH,WRAP));
         failure=new LinearLayout(this);failure.setOrientation(LinearLayout.VERTICAL);
-        failure.setGravity(Gravity.CENTER);failure.setPadding(px(28),px(20),px(28),px(24));
-        failure.addView(text("暂时无法打开教务系统",21,INK));
-        reason=text("",16,MUTED);failure.addView(reason);
+        ScrollView failureScroll=new ScrollView(this);failureScroll.setFillViewport(true);
+        LinearLayout failureBody=new LinearLayout(this);failureBody.setOrientation(LinearLayout.VERTICAL);
+        failureBody.setGravity(Gravity.CENTER);failureBody.setPadding(px(28),px(20),px(28),px(24));
+        failureScroll.addView(failureBody,new FrameLayout.LayoutParams(MATCH,WRAP));
+        failure.addView(failureScroll,new LinearLayout.LayoutParams(MATCH,MATCH));
+        failureBody.addView(text("暂时无法打开教务系统",21,INK));
+        reason=text("",16,MUTED);failureBody.addView(reason);
         failureAdvice=text("",14,MUTED);failureAdvice.setGravity(Gravity.START);failureAdvice.setLineSpacing(px(3),1);
-        failureAdvice.setPadding(0,px(12),0,0);failure.addView(failureAdvice);
-        TextView hint=text(vpn?"WebVPN 仅供校外访问。可关闭此页，使用本人已有的表格离线导入。":"校园网或 VPN 连接正常时，学校也可能未提供 HTTPS 直连。请关闭此页，使用离线导入。",15,MUTED);
-        hint.setPadding(0,px(12),0,px(22));failure.addView(hint);
-        failure.addView(button("重新打开校方入口",true,v->restartPortal()),new LinearLayout.LayoutParams(MATCH,WRAP));
+        failureAdvice.setPadding(0,px(12),0,0);failureBody.addView(failureAdvice);
+        TextView hint=text(vpn?"校外优先 WebVPN；校内可尝试校园网入口。已有课表不受影响。":"校园网直连通常需要连接学校网络。两种入口都失败时，可先查看已有课表。",15,MUTED);
+        hint.setPadding(0,px(12),0,px(22));failureBody.addView(hint);
+        failureBody.addView(button("重新打开校方入口",true,v->restartPortal()),new LinearLayout.LayoutParams(MATCH,WRAP));
         LinearLayout.LayoutParams margin=new LinearLayout.LayoutParams(MATCH,WRAP);margin.topMargin=px(12);
-        failure.addView(button("查看学校 VPN 指南",false,v->showGuide()),margin);
+        failureBody.addView(button("在浏览器检查校方入口",false,v->openSchoolInBrowser(usingVPN)),margin);
+        LinearLayout.LayoutParams guideMargin=new LinearLayout.LayoutParams(MATCH,WRAP);guideMargin.topMargin=px(8);
+        failureBody.addView(button("查看学校 VPN 指南",false,v->showGuide()),guideMargin);
         failure.setVisibility(View.GONE);overlay.addView(failure,new LinearLayout.LayoutParams(MATCH,0,1));
         if(hidden){
             // Still measured and laid out at full size so page readers see the real DOM, but drawn behind the viewer.
@@ -992,7 +1026,7 @@ public final class MainActivity extends Activity {
         if(message==null)message="";
         if(message.contains("超时")||message.contains("连接")||message.contains("证书")||message.contains("404")||
            message.contains("受信任")||message.contains("HTTP")||message.contains("明文")||message.contains("安全"))
-            return "可以这样处理：\n1. 检查手机网络，回首页重新点「同步全部」。\n2. 仍失败就点「重新打开校方入口」或「换入口」，改用另一个入口。\n3. 学校页面维护时稍后再试，也可在首页用「离线导入」先保存教务表格。";
+            return "可以这样处理：\n1. 点「在浏览器检查校方入口」，看学校网页能否打开。\n2. 浏览器能打开：返回学伴点「重新打开校方入口」；打不开：切换网络或点右上角「换入口」。\n3. 两种入口都打不开，可能是学校系统暂时不可用。稍后再同步，已有课表、成绩仍可离线查看。";
         if(message.contains("学生个人中心")||message.contains("未识别"))
             return "可以这样处理：\n1. 点「重新打开校方入口」，登录后进入「教务管理系统」并打开「学生个人中心」。\n2. 自动读取只覆盖该中心及其查询页；页面改版时可能读不到。\n3. 已读到的内容可点「查看已获取内容」先保存，原记录不会被清空。";
         if(message.contains("登录")||message.contains("验证"))
@@ -1010,7 +1044,7 @@ public final class MainActivity extends Activity {
         if(portal==null||failed)return;
         releaseLogin();stage.setVisibility(View.GONE);
         failed=true;running=false;epoch++;timer.removeCallbacksAndMessages(null);portal.stopLoading();parts=new JSONObject();collected.clear();total.setVisibility(View.GONE);
-        reason.setText(message);if(failureAdvice!=null)failureAdvice.setText(solution(message));
+        reason.setText((usingVPN?"WebVPN":"校园网")+" · "+message);if(failureAdvice!=null)failureAdvice.setText(solution(message));
         loading.setVisibility(View.INVISIBLE);portal.setVisibility(View.GONE);
         if(advice!=null)advice.setVisibility(View.GONE);
         status.setVisibility(View.GONE);tools.setVisibility(View.GONE);failure.setVisibility(View.VISIBLE);

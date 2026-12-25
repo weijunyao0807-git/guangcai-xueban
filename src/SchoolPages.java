@@ -49,15 +49,35 @@ final class SchoolPages {
         URI u=URI.create(value);
         String raw=u.getRawQuery();
         if(!"sec.gdufe.edu.cn".equals(u.getHost())||u.getRawFragment()!=null||raw==null||
-           !raw.startsWith("service=")||!u.getRawPath().endsWith("/authserver/login"))return false;
-        int amp=raw.indexOf('&');
+           !raw.startsWith("service=")||raw.indexOf('&')>=0||!u.getRawPath().endsWith("/authserver/login"))return false;
         String service;
-        try{service=java.net.URLDecoder.decode(amp>=0?raw.substring(8,amp):raw.substring(8),"UTF-8");}
+        try{service=java.net.URLDecoder.decode(raw.substring(8),"UTF-8");}
         catch(Exception e){return false;}
         if(service.endsWith("/"))service=service.substring(0,service.length()-1);
         return digest(u.getRawPath()).equals("26f1b310147ce6896b5e2a5ca7a0861d4f29c4bf2a69e02b1a4d8c9bb40fb642")&&
                "https://sec.gdufe.edu.cn/rump_frontend/loginFromCas".equals(service)&&
                digest(service).equals("b558845812defeadd07b2b8fe5fd105be7dd5eb7e02ff55a7d62d3c87416e83a");
+    }
+    // Public WebVPN trampoline page only. Follow its official CAS link if its JavaScript click stalls.
+    // Never synthesize a login URL, follow arbitrary redirects, or bypass the actual authentication page.
+    static boolean casTransition(String value){
+        if(!trusted(value))return false;
+        URI u=URI.create(value);
+        return "sec.gdufe.edu.cn".equalsIgnoreCase(u.getHost())&&
+            "/frontend_static/frontend/login/cas_login.html".equals(u.getRawPath());
+    }
+    static String casTransitionTarget(String value){
+        if(!casTransition(value))return null;
+        URI u=URI.create(value);
+        String raw=u.getRawQuery();
+        if(u.getRawFragment()!=null||raw==null||!raw.startsWith("url=")||raw.indexOf('&')>=0)return null;
+        try{
+            String destination=java.net.URLDecoder.decode(raw.substring(4),"UTF-8");
+            if(!passwordPage(destination))return null;
+            // Only the published CAS service parameter. No additional or duplicate query parameters.
+            if(URI.create(destination).getRawQuery().indexOf('&')>=0)return null;
+            return destination;
+        }catch(Exception e){return null;}
     }
     static String center(String url){
         String root=academicRoot(url);

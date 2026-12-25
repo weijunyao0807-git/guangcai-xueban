@@ -71,6 +71,8 @@ public final class SecurityChecks {
             check(!SchoolPages.passwordPage(link.replaceFirst("/webvpn/","/webvpn/x")));
             check(!SchoolPages.passwordPage(link.replace("https://sec.","https://different.")));
             check(!SchoolPages.passwordPage(link.replace("service=","service=x")));
+            String transition=SchoolPages.VPN+"frontend_static/frontend/login/cas_login.html?url="+java.net.URLEncoder.encode(link,"UTF-8");
+            check(link.equals(SchoolPages.casTransitionTarget(transition)));
             System.out.println("PASS: public CAS page matched; altered proxy, host, service, fragment and challenge refused");
             return;
         }
@@ -110,6 +112,19 @@ public final class SecurityChecks {
         String realService="service=https%3A%2F%2Fsec.gdufe.edu.cn%2Frump_frontend%2FloginFromCas%2F";
         check(SchoolPages.passwordPage("https://sec.gdufe.edu.cn:443"+realLogin+"?"+realService));
         check(!SchoolPages.passwordPage("https://sec.gdufe.edu.cn:443"+realLogin+"?service=https%3A%2F%2Fexample.org%2F"));
+        String cas="https://sec.gdufe.edu.cn:443"+realLogin+"?"+realService;
+        String transition="https://sec.gdufe.edu.cn/frontend_static/frontend/login/cas_login.html?url=";
+        String encoded=java.net.URLEncoder.encode(cas,"UTF-8");
+        check(SchoolPages.casTransition(transition+encoded));
+        check(cas.equals(SchoolPages.casTransitionTarget(transition+encoded)));
+        check(SchoolPages.casTransitionTarget(transition)==null);
+        check(SchoolPages.casTransitionTarget(transition+encoded+"&url="+encoded)==null);
+        check(SchoolPages.casTransitionTarget(transition+encoded+"#foo")==null);
+        check(SchoolPages.casTransitionTarget(transition+java.net.URLEncoder.encode(cas+"&service=https://example.org","UTF-8"))==null);
+        check(SchoolPages.casTransitionTarget(transition+java.net.URLEncoder.encode("https://example.org/authserver/login","UTF-8"))==null);
+        check(SchoolPages.casTransitionTarget(transition.replace("sec.gdufe.edu.cn","example.org")+encoded)==null);
+        check(SchoolPages.casTransitionTarget(transition.replace("cas_login.html","other.html")+encoded)==null);
+        System.out.println("PASS: public CAS trampoline only accepts the pinned school login destination");
         for(String base:new String[]{direct,gateway}){
             check((base+"framework/main.jsp").equals(SchoolPages.center(base+"framework/main.jsp?ticket=synthetic")));
             check((base+"framework/xsMain.jsp").equals(SchoolPages.center(base+"framework/xsMain.jsp#test")));
