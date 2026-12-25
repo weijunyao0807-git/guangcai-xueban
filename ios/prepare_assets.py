@@ -19,7 +19,7 @@ html = html.replace("script-src 'self'", "script-src keban-viewer:").replace("im
 (dest / "index.html").write_text(html, encoding="utf-8")
 app = (root / "viewer/dist/app.js").read_text(encoding="utf-8")
 for old, new in [
-    ("const APP_VERSION='2.0.2';", "const APP_VERSION='2.0.1';"),
+    ("const APP_VERSION='2.0.3';", "const APP_VERSION='2.0.1';"),
     ("content==='android'", "content==='ios'"),
     ("const old=localStorage.getItem(storageKey);", "const old=null;"),
     (" for(const key of legacyKeys)localStorage.removeItem(key);\\n if(legacyKeys.some(key=>localStorage.getItem(key)!=null))throw Error('cleanup failed');".replace("\\n", "\n"), " // iOS starts with a fresh native store; no browser legacy data."),

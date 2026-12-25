@@ -9,7 +9,7 @@
 
 | 我的设备 | 下载入口 | 安装教程 |
 |---|---|---|
-| 🤖 安卓手机（Android 9+） | [Android 2.0.2 正式版](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.2) | [安卓教程](docs/Android.md) |
+| 🤖 安卓手机（Android 9+） | [Android 2.0.3 正式版](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.3) | [安卓教程](docs/Android.md) |
 | 💻 Windows 电脑（10/11，64 位） | [EXE 安装包](https://github.com/weijunyao0807-git/guangcai-xueban/releases/download/v2.0.2-windows-preview/guangcai-xueban-windows-2.0.2-preview-x64-setup.exe) · [ZIP 便携版](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.2-windows-preview) | [电脑教程](docs/Windows.md) |
 | 🍎 iPhone / iPad（iOS/iPadOS 16+） | [iOS 2.0.1 原生预览](https://github.com/weijunyao0807-git/guangcai-xueban/releases/tag/v2.0.1-ios-preview) | [苹果教程（必须先签名）](docs/iOS.md) |
 
@@ -44,7 +44,7 @@
 
 ## 🧪 版本状态
 
-Android 2.0.2 新增一次性三端发布公告；Windows 2.0.2 优化电脑宽屏适配和校方错误提示；iOS 仍为 2.0.1 预览版。
+Android 2.0.3 修复广州和佛山的课表上课、下课时间与课间状态；Windows 2.0.2 优化电脑宽屏适配和校方错误提示；iOS 仍为 2.0.1 预览版。
 
 修复了通识必修与体育学分重复计入差额、辅修误计主修等问题。
 
@@ -54,7 +54,7 @@ Android 2.0.2 新增一次性三端发布公告；Windows 2.0.2 优化电脑宽�
 | Windows | 真实桌面 WebView2、合成数据同步、课表、学分、宽窄屏及 HTTP 500 拦截、67 项原生安全检查 | 真实教务登录 |
 | iOS | Mac 真机 ARM64 IPA 编译、模拟器首页启动及存储检查 | 自签安装到真实 iPhone、真实教务登录 |
 
-109 项共享与 iOS 资源逻辑测试通过；Android 2.0.2 公告通过静态检查和原签名 APK 构建，尚需在真实安卓设备复核弹窗表现。所有已发布安装包均核对 SHA-256，校验文件在各版本的下载页面。测试通过不等于所有设备都能安装，遇到问题请按使用教程排查。
+111 项共享与 iOS 资源逻辑测试通过；Android 2.0.3 仍需在真实安卓设备复核本次课表时间表现。所有已发布安装包均核对 SHA-256，校验文件在各版本的下载页面。测试通过不等于所有设备都能安装，遇到问题请按使用教程排查。
 
 ## 🛠️ 开发与反馈
 

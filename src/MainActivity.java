@@ -300,7 +300,7 @@ public final class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(true);
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(0,px(8),0,px(8));scroll.addView(body);
         announcementParagraph(body,"大家好！现在除了安卓端，Windows 电脑端和 iPhone / iPad 端也已经打通并发布预览版啦。按自己的设备选对应安装包即可。");
-        announcementCard(body,"🤖 Android · 2.0.2 正式版","Android 9 及以上。下载 APK 后直接安装，旧用户覆盖升级即可，不用卸载。",
+        announcementCard(body,"🤖 Android · 2.0.3 正式版","Android 9 及以上。下载 APK 后直接安装，旧用户覆盖升级即可，不用卸载。",
             UPDATE_PAGE,PROJECT_URL+"/blob/main/docs/Android.md");
         announcementCard(body,"💻 Windows · 2.0.1 预览版","Windows 10/11 64 位。下载 ZIP，完整解压后双击 GuangcaiXueban.exe。需要 WebView2 运行环境。",
             PROJECT_URL+"/releases/tag/v2.0.1-windows-preview",PROJECT_URL+"/blob/main/docs/Windows.md");
