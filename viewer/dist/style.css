@@ -68,7 +68,10 @@ nav{margin:auto;gap:11px;position:relative}.navPill{display:none}nav button{heig
 .cellhead.here b{background:var(--blue);color:white}
 .slot,.box{border-top:1px solid #eeeff3}
 .slot{display:grid;justify-items:center;align-content:center;color:#535562;font-size:.85rem;letter-spacing:0}
-.slot small{font-size:.66rem;letter-spacing:-.03em}
+.slot{min-height:35px;line-height:1.05;padding:2px 0}
+.slot small{font-size:.66rem;letter-spacing:-.03em;line-height:1.12;font-variant-numeric:tabular-nums;white-space:nowrap}
+.slot small span{display:block}
+.slotNumber{margin-bottom:2px}
 .box{border-left:1px solid #f2f3f6}
 .box.today{background:#007aff05}
 .boundary{border-top-color:#d6d9e2}

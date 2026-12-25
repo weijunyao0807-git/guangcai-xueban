@@ -174,6 +174,16 @@ const update=(d,k,source)=>{d.source[k]=source;d.history[k]=Date.now();};
 const timeNum=v=>+v.slice(0,2)*60+ +v.slice(3,5);
 // Course section numbers, the grid, and countdowns must use the same campus timetable.
 const clock=c=>{const times=effectivePeriods();return [times[c.first-1].split('-')[0],times[c.last-1].split('-')[1]];};
+// A multi-period course can contain a real break; Foshan's paired periods are contiguous.
+function classPhase(c,now){
+ const times=effectivePeriods();
+ for(let n=c.first;n<=c.last;n++){
+  const [start,end]=times[n-1].split('-');
+  if(now<timeNum(start))return {phase:n===c.first?'upcoming':'break',time:start};
+  if(now<timeNum(end))return {phase:'active',time:start};
+ }
+ return {phase:'ended',time:times[c.last-1].split('-')[1]};
+}
 const period=c=>c.first===c.last?'第'+c.first+'节':c.first+'–'+c.last+' 节';
 const dayClasses=iso=>{
  if(!db.start)return [];
@@ -188,8 +198,9 @@ function nextClass(){
   for(const c of all){
     const tm=clock(c);
     if(i===0&&tm&&timeNum(tm[1])<=now)continue;
-    const when=i===0?(tm?(timeNum(tm[0])<=now?'正在上课':'下一节'):'今日课程'):i===1?'明天':'周'+days[c.day-1];
-    return act('course:'+db.courses.indexOf(c),`${icon('clock',17)}<b>${when}</b><span>${e(c.name)}</span><strong>${tm?tm[0]:period(c)}</strong>`,'next');
+    const status=i===0?classPhase(c,now):null;
+    const when=i===0?(status.phase==='active'?'正在上课':status.phase==='break'?'课间休息':'下一节'):i===1?'明天':'周'+days[c.day-1];
+    return act('course:'+db.courses.indexOf(c),`${icon('clock',17)}<b>${when}</b><span>${e(c.name)}</span><strong>${status?.phase==='break'?status.time:tm[0]}</strong>`,'next');
   }
  }
  return act('table',icon('calendar',17)+(db.courses.length?'近期暂无课程':'查看学期课表'),'next');
@@ -236,9 +247,9 @@ function agenda(iso,tones=toneMap()){
  }).join('')}</div>
  <div class="agendaBody">${items.length?items.map((x,i)=>{
   const tm=clock(x);
-  const flag=items.some(c=>c!==x&&x.first<=c.last&&x.last>=c.first)?'时间冲突':focus&&tm?(x===nearest?(timeNum(tm[0])<=now?'上课中':'下一节'):timeNum(tm[1])<=now?'已结束':''):'';
+  const flag=items.some(c=>c!==x&&x.first<=c.last&&x.last>=c.first)?'时间冲突':focus&&tm?(x===nearest?({active:'上课中',break:'课间休息',upcoming:'下一节'}[classPhase(x,now).phase]||''):timeNum(tm[1])<=now?'已结束':''):'';
   return act('course:'+db.courses.indexOf(x),`<div class="when"><b>${tm?tm[0]:x.first+(x.first===x.last?'':'–'+x.last)}</b><span>${tm?tm[1]:'节'}</span></div>
-  <div class="lesson${flag==='下一节'||flag==='上课中'?' upcoming':''}" data-tone="${tones.get(x)}"><div class="grow"><div class="subject">${e(x.name)}</div><div class="meta"><span>${icon('place',15)}${e(screenshot?'已隐藏':x.place||'教室待定')}</span>${x.teacher&&!screenshot?'<span>'+icon('user',15)+e(x.teacher)+'</span>':''}${tm?'<span class="period">'+period(x)+'</span>':''}</div></div>
+  <div class="lesson${['下一节','上课中','课间休息'].includes(flag)?' upcoming':''}" data-tone="${tones.get(x)}"><div class="grow"><div class="subject">${e(x.name)}</div><div class="meta"><span>${icon('place',15)}${e(screenshot?'已隐藏':x.place||'教室待定')}</span>${x.teacher&&!screenshot?'<span>'+icon('user',15)+e(x.teacher)+'</span>':''}${tm?'<span class="period">'+period(x)+'</span>':''}</div></div>
   ${flag?'<span class="flag '+(flag==='已结束'?'over':flag==='时间冲突'?'alert':'')+'">'+flag+'</span>':''}</div>`,'lessonRow');
  }).join(''):db.start?act('table',icon('calendar',19)+'<span>'+(focus?'今天':'当天')+'没有排课</span><b>查看整周</b>','dayOff'):act('sync',icon('calendar',19)+'<span>课表待更新</span><b>'+(native?'同步课表':'导入课表')+'</b>','dayOff')}</div>
  </section>`;
@@ -394,7 +405,8 @@ function calendarGrid(monday,groups,tones){
  days.forEach((d,i)=>{const x=K.offset(monday,i);grid+=`<div class="cellhead ${x===day?'here':''}">周${d}<b>${+x.slice(-2)}</b></div>`;});
  for(let n=1;n<=12;n++){
   const zone=n===5||n===9?' boundary':'';
-  grid+=`<div style="grid-column:1;grid-row:${n+1}" class="slot${zone}">${n}<small>${effectivePeriods()[n-1].slice(0,5)}</small></div>`;
+  const [start,end]=effectivePeriods()[n-1].split('-');
+  grid+=`<div style="grid-column:1;grid-row:${n+1}" class="slot${zone}" aria-label="第${n}节 ${start}至${end}"><span class="slotNumber">${n}</span><small><span>${start}</span><span>${end}</span></small></div>`;
   for(let d=1;d<=7;d++)grid+=`<div aria-hidden="true" class="box${zone}${d===today?' today':''}" style="grid-row:${n+1};grid-column:${d+1}"></div>`;
  }
  for(const {day,first,last,items} of groups){

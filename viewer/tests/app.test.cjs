@@ -508,6 +508,22 @@ test('超过十八周后首页显示学期外，课表不能通过课程详情�
  p.click('week:20');assert.match(p.html(),/第 18 周/);
 });
 
+test('周课表两校区每一节均显示开始和结束钟点',()=>{
+ const p=schedule([{...testCourse('时间测试课',3,1,2,'必修')}]);
+ p.click('table');p.click('week:2');
+ const gz=['08:00-08:45','08:55-09:40','10:00-10:45','10:55-11:40','14:10-14:55','15:05-15:50','16:10-16:55','17:05-17:50','18:40-19:25','19:35-20:20','20:30-21:15','21:25-22:10'];
+ const fs=['08:30-09:15','09:15-10:00','10:20-11:05','11:05-11:50','14:00-14:45','14:45-15:30','15:50-16:35','16:35-17:20','18:30-19:15','19:15-20:00','20:20-21:05','21:05-21:50'];
+ function check(html,times){
+  assert.equal((html.match(/class="slotNumber"/g)||[]).length,12);
+  times.forEach((range,i)=>{
+   const [start,end]=range.split('-');
+   assert.ok(html.includes('aria-label="第'+(i+1)+'节 '+start+'至'+end+'"><span class="slotNumber">'+(i+1)+'</span><small><span>'+start+'</span><span>'+end+'</span></small>'));
+  });
+ }
+ check(p.html(),gz);
+ p.click('area:fs');p.click('close');check(p.html(),fs);
+ const reopened=context({encrypted:JSON.stringify(p.state())});reopened.click('table');check(reopened.html(),fs);
+});
 test('未选校区默认按广州节次显示，切换佛山后忽略冲突的旧教务钟点',()=>{
  const p=schedule([{...testCourse('时间测试课',3,1,2,'必修'),slot:'08:00-09:40'}]);
  p.click('table');p.click('week:2');
@@ -547,6 +563,18 @@ test('同一节课切换校区后首页上课中和下一节使用相同的新�
  assert.match(p.html(),/正在上课/);assert.match(p.html(),/上课中/);
  p.click('area:fs');p.click('close');
  assert.doesNotMatch(p.html(),/正在上课|上课中/);assert.match(p.html(),/下一节/);assert.match(p.html(),/08:30/);
+});
+test('广州课间休息与佛山连续上课按各自节次切换',()=>{
+ const courses=[{name:'甲',day:3,first:3,last:4,weeks:'1-18'}];
+ function at(time,area='gz'){
+  return context({now:Date.parse('2026-12-23T'+time+':00+08:00'),encrypted:JSON.stringify({start:'2026-09-07',term:'2026-2027-1',courses,plans:[],grades:[],campusArea:area,autoSync:false})});
+ }
+ const p=at('10:45');assert.match(p.html(),/课间休息/);assert.doesNotMatch(p.html(),/正在上课|上课中/);assert.match(p.html(),/10:55/);
+ p.click('area:fs');p.click('close');assert.doesNotMatch(p.html(),/课间休息/);assert.match(p.html(),/正在上课|上课中/);
+ assert.match(at('10:54').html(),/课间休息/);
+ assert.match(at('10:55').html(),/正在上课|上课中/);
+ assert.doesNotMatch(at('11:05','fs').html(),/课间休息/);
+ assert.match(at('11:05','fs').html(),/正在上课|上课中/);
 });
 test('旧版佛山作息保存方式在升级后仍为佛山校区',()=>{
  const periods=['08:30-09:15','09:15-10:00','10:20-11:05','11:05-11:50','14:00-14:45','14:45-15:30','15:50-16:35','16:35-17:20','18:30-19:15','19:15-20:00','20:20-21:05','21:05-21:50'];
