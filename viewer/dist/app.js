@@ -1,6 +1,7 @@
 (()=>{
 'use strict';
 const K=createKebanCore(), native=document.querySelector('meta[name=client]').content==='android';
+const mobileHaptics=['android','ios'].includes(document.querySelector('meta[name=client]').content);
 // 与 AndroidManifest.xml 的 versionName 保持一致（测试会校验）。
 const APP_VERSION='2.0.4';
 const $=s=>document.querySelector(s);
@@ -69,10 +70,11 @@ const nowDate=()=>new Date(Date.now()+28800000);
 const nowMinutes=()=>nowDate().getUTCHours()*60+nowDate().getUTCMinutes();
 const dt=x=>x?new Date(x).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'尚未导入';
 const storageKey='keban.v2';
-const hasData=data=>!!data&&data.demo!==true&&K.kinds.every(k=>Array.isArray(data[k]))&&K.kinds.some(k=>data[k].length);
-function newData(){return {grades:[],plans:[],courses:[],colorMode:'nature',unplaced:[],combine:false,start:'',term:'',campusArea:'gz',periods:[],campus:{},metrics:{},webVPN:true,autoSync:true,extra:null,history:{},source:{}};}
+const hasAcademicData=data=>!!data&&data.demo!==true&&K.kinds.every(k=>Array.isArray(data[k]))&&K.kinds.some(k=>data[k].length);
+const hasData=data=>hasAcademicData(data)||!!data&&data.demo!==true&&K.kinds.every(k=>Array.isArray(data[k]))&&K.hasSecondData(data.secondClass);
+function newData(){return {grades:[],plans:[],courses:[],colorMode:'nature',unplaced:[],combine:false,start:'',term:'',campusArea:'gz',periods:[],campus:{},metrics:{},webVPN:true,autoSync:true,haptics:true,extra:null,secondClass:K.cleanSecond(null),history:{},source:{}};}
 let screenshot=false,updateInfo=null,updateChecking=false,updateDownload=null,verificationNeeded=false,updateSheetVisible=false;
-let previous=null,temporary=!native,locked=false,storageError='',oldWeb=false;
+let previous=null,temporary=!native,locked=false,storageError='',oldWeb=false,pendingSecond=null;
 const legacyKeys=[storageKey,storageKey+'.prev',storageKey+'.auto'];
 function vault(operation,value=null){
  if(!native)throw Error('local only');
@@ -98,7 +100,8 @@ function checkedRecord(raw){
  // Existing installs stored campus only as a list of times; preserve the chosen campus.
  d.campusArea=['gz','fs'].includes(data.campusArea)?data.campusArea:(d.periods[0]?.startsWith('08:30')?'fs':'gz');
  d.metrics=K.approvedMetrics(data.metrics);d.campus=K.supplements(data.campus);
- d.extra=K.number(data.extra);d.combine=data.combine===true;d.webVPN=data.webVPN!==false;d.autoSync=data.autoSync!==false;
+ for(const k of Object.keys(K.extraColumns)){const stamp=data.history?.['campus_'+k]??data.history?.campus;if(Number.isSafeInteger(stamp)&&stamp>0)d.history['campus_'+k]=stamp;}
+ d.extra=K.number(data.extra);d.secondClass=K.cleanSecond(data.secondClass);d.combine=data.combine===true;d.webVPN=data.webVPN!==false;d.autoSync=data.autoSync!==false;d.haptics=data.haptics!==false;
  d.colorMode=data.colorMode==='time'?'time':'nature';d.unplaced=K.pendingNames(data.unplaced);
  return d;
 }
@@ -108,7 +111,8 @@ function forgetLegacy(){
 }
 function persist(data){
  if(temporary)return;
- if(vault(hasData(data)?'save':'wipe',hasData(data)?JSON.stringify(data):null)!=='ok')throw Error('not saved');
+ // An intentionally empty dataset still contains preferences; only explicit logout uses wipe.
+ if(vault('save',JSON.stringify(data))!=='ok')throw Error('not saved');
 }
 function read(){
  const empty=newData();
@@ -161,7 +165,7 @@ function write(next,msg,undo=true,quiet=false){
   if(dialog.open&&err)err.textContent=warning;else{dialog.close();toast(warning);}
   return false;
  }
- previous=undo&&hasData(db)&&hasData(next)?db:null;
+ previous=undo&&hasData(db)?db:null;
  const sameTerm=next.start===db.start&&next.term===db.term;
  db=next;
  if(!sameTerm){viewWeek=todayWeek();courseKw='';}
@@ -209,8 +213,8 @@ function top(){
  const bar=$('#bar'),keys=Object.keys(routes),cur=Math.max(0,keys.indexOf(page));
  const pill=`<i class="navPill" aria-hidden="true" style="transform:translateX(${cur*100}%)"></i>`;
  const navHtml=pill+keys.map((k,i)=>{const item=act(k,icon(routes[k][0],21)+routes[k][1],i===cur?'active':'',routes[k][1]);return i===cur?item.replace('class="active"','class="active" aria-current="page"'):item;}).join('');
- const syncLabel=native?(verificationNeeded?'完成校方验证':'同步全部'):'导入';
- const toolsHtml=`${act('sync',icon('sync',18)+'<span class="syncLabel">'+syncLabel+'</span>','primary small syncButton'+(verificationNeeded?' verifyButton':''),syncLabel)}${act('mask',icon(screenshot?'hidden':'eye',20),'round maskButton',screenshot?'关闭截图脱敏':'开启截图脱敏')}${act('settings',icon('gear',22),'round','设置')}`;
+ const syncLabel=native?'同步全部':'导入';
+ const toolsHtml=`${act('sync',icon('sync',18)+'<span class="syncLabel">'+syncLabel+'</span>','primary small syncButton',syncLabel)}${act('mask',icon(screenshot?'hidden':'eye',20),'round maskButton',screenshot?'关闭截图脱敏':'开启截图脱敏')}${act('settings',icon('gear',22),'round','设置')}`;
  const existing=bar.querySelector?bar.querySelector('nav'):null;
  if(existing&&existing.classList&&bar.querySelector('.navwrap')){
   keys.forEach((k,i)=>{
@@ -285,7 +289,7 @@ function campusView(key){
  if(screenshot){toast('截图脱敏已隐藏教务明细');return;}
  const columns=K.extraColumns[key],rows=db.campus[key];
  if(!columns||!rows)return;
- sheet(campusNames[key],`<p class="hint">学校查询页 · ${rows.length} 条记录 · ${dt(db.history.campus||db.history.grades)}</p>
+ sheet(campusNames[key],`<p class="hint">学校查询页 · ${rows.length} 条记录 · ${dt(db.history['campus_'+key]||db.history.campus||db.history.grades)}</p>
  ${key==='alerts'?'<p>以下为学校列出的预警条件和处理结果，请以处理结果为准。</p>':''}
  ${key==='exams'?'<p>考试安排中的学校集中考由教务部统一安排时间和考场，随堂分散考试以任课教师通知为准；所有安排以考前一天为准。</p>':''}
  ${rows.map(row=>'<section class="record"><b>'+e(maskIdentity(row[0]))+'</b>'+row.slice(1).map((v,i)=>v?'<div><small>'+e(columns[i+1])+'</small><span>'+e(maskIdentity(v))+'</span></div>':'').join('')+'</section>').join('')||'<p>本次查询页没有显示记录。</p>'}`);
@@ -372,7 +376,7 @@ function overview(s){
 function home(){
  const s=K.stats(db);
  const stamp=key=>db.history[key]?dt(db.history[key]):'待更新';
- return `${hero()}${verificationNeeded?'<section class="card verifyNotice" role="status"><div><b>需要校方验证</b><small>验证完成后将接着同步学业信息。</small></div>'+act('verifyLogin','去验证','primary small')+'</section>':''}${updateBanner()}<div class="dashboard">${agenda(chosen,toneMap(s))}${overview(s)}</div>${campusDeck()}
+ return `${hero()}${updateBanner()}<div class="dashboard">${agenda(chosen,toneMap(s))}${overview(s)}</div>${campusDeck()}
  <div class="foot"><span>课表 ${stamp('courses')}</span><span>学分 ${stamp('plans')}</span>${act('settings','管理数据','link')}</div>`;
 }
 const byTime=(a,b)=>a.day-b.day||a.first-b.first||a.last-b.last||a.name.localeCompare(b.name,'zh-CN');
@@ -455,6 +459,57 @@ function table(){
 function simpleRow(a,label,sub='',value='',state=''){
  return act(a,`<div class="grow"><b>${e(label)}</b>${sub?'<small>'+e(sub)+'</small>':''}</div><span>${e(value)}</span>${icon('right',16)}`,state?'simple creditRow '+state:'simple');
 }
+const secondPaths={progress:'http://2ketang.gdufe.edu.cn/#/pages/my/credit/progress',transcript:'http://2ketang.gdufe.edu.cn/#/pages/my/transcript/index'};
+function secondBrowserLink(kind,label){
+ const url=secondPaths[kind];
+ return native?act('secondBrowser:'+kind,label,'soft wide'):'<a class="soft wide" target="_blank" rel="noopener noreferrer" href="'+url+'">'+label+'</a>';
+}
+function secondClassCard(){
+ const s=K.secondStats(db.secondClass,db.extra);
+ const summary=screenshot?'已脱敏':s.known===0?'尚未记录':s.gap!==null?(s.gap===0?'参考分类均达标':'参考分类还差 '+s.gap+' 学分'):'已记录 '+s.known+' / 7 类';
+ return `<section class="card secondClassCard" aria-label="第二课堂">
+ ${title('第二课堂',act('secondImport',icon('list',16)+'导入','link'))}
+ ${act('secondView',`<div class="row"><span class="moduleName">${s.transcriptTotal!==null?'成绩单获得总学分':'分类已获合计'}</span><span class="moduleNum"><b>${screenshot?'•••':s.transcriptTotal??s.total??'—'}</b> 学分</span></div>
+ ${!screenshot&&s.credited!==null?`<div class="creditTrack"><i class="earnedFill" style="width:${Math.min(100,s.credited/s.need*100)}%"></i></div>`:''}
+ <div class="creditMeta"><span>${summary}</span><span>查看分类 ${icon('right',14)}</span></div>`,'module wide')}
+ <p class="hint">${screenshot?'已脱敏':(s.transcriptTotal!==null&&s.total!==null?'分类已获合计 '+s.total+' 学分 · ':'')+'独立要求 '+s.need+' 学分 · '+(s.progressCopied||s.transcriptTotal!==null?'复制导入，非在线同步':s.known?'本人录入':'待录入')} · 不计入主修学分</p></section>`;
+}
+function secondSummary(s){
+ const detail=(name,value)=>`<div class="row subquota"><b>${e(name)}</b><span>${e(value)}</span></div>`;
+ return `<div class="heroNumber">成绩单获得总学分 <b>${s.transcriptTotal??'—'}</b> 学分</div>
+ ${detail('分类已获合计'+(s.known>0&&s.known<7?'（部分）':''),s.total!==null?s.total+' 学分':'待导入')}
+ ${detail('独立学分要求',s.need+' 学分')}
+ ${s.credited!==null?detail('按参考分类上限累计',s.credited+' 学分'):''}
+ ${s.gap!==null?`<p class="hint">${s.gap===0?'各类均满足参考要求':'参考分类缺口合计 '+s.gap+' 学分'}；超额不抵扣其他类别。</p>`:'<p class="hint">未录入的类别不视为零，补齐后才能计算完整缺口。</p>'}
+ ${s.standard?'':'<p class="warning">培养方案要求与10学分标准不同，分类要求请以个人培养方案为准。</p>'}
+ ${s.transcriptTotal!==null&&s.total!==null&&s.transcriptTotal!==s.total?'<p class="hint">成绩单总学分与各类已获合计口径不同，分别保留，不互相替换。</p>':''}
+ ${s.rows.map(r=>`<div class="row subquota"><b>${r.name}</b><span>${r.done??'待录入'}${r.need!==null?' / '+r.need:''} 学分${r.gap!==null?' · '+(r.gap?'缺 '+r.gap:'已满'):''}${r.expectedCurrent!==null?`<br><small>当前预期 ${r.expectedCurrent} · 总预期 ${r.expectedTotal}</small>`:''}</span></div>`).join('')}
+ <p class="hint">${s.progressCopied?'分类进度由本人复制校方页面':s.known?'分类为本人录入':'分类尚未记录'}${s.updated?' · '+dt(s.updated):''}。${s.transcriptTotal!==null?'成绩单总学分复制于 '+dt(s.transcriptUpdated)+'。':''}当前预期和总预期不计作已获学分。参考广财《第二课堂成绩单》制度实施细则，实际毕业审核以学校为准。</p>`;
+}
+function secondClassView(){
+ const s=K.secondStats(db.secondClass,db.extra);
+ sheet('第二课堂',secondSummary(s)+act('secondImport','导入校方二课结果','primary wide')+act('secondEdit','手动录入或更新','soft wide')+(s.transcriptTotal!==null?act('secondClearTranscript','清除本机成绩单总学分','link wide'):''));
+}
+function secondClassEdit(){
+ const s=K.secondStats(db.secondClass,db.extra);
+ sheet('录入第二课堂学分',form('secondClassForm','<p class="hint">按校方二课分类进度填写已获学分。空白表示未知，填 0 表示确认未获得。手动修改分类不会改动单独导入的成绩单总学分。</p>'+s.rows.map(r=>field(r.id,r.name+(r.need!==null?' · 要求 '+r.need+' 学分':''),r.done??'','number',numeric)).join('')));
+}
+function secondClassImport(){
+ sheet('导入校方二课结果',`<p class="hint">二课系统当前使用 HTTP。请在浏览器和可信校园网络打开校方页面，由本人登录；学伴不读取密码、会话或校方浏览器数据。</p>
+ ${secondBrowserLink('progress','打开校方分类进度页')}
+ ${secondBrowserLink('transcript','打开校方成绩单')}
+ ${form('secondImportForm',`<p>复制分类进度中的 7 类名称和三项数值（已获、当前预期、总预期），再粘贴到这里。建议避免复制姓名、学号。</p>
+ <textarea name="progressText" maxlength="120000" autocomplete="off" spellcheck="false" aria-label="分类进度" placeholder="粘贴七类分类进度"></textarea>
+ <p>也可单独复制成绩单上的「获得总学分」及其数字。</p>
+ <textarea name="transcriptText" maxlength="120000" autocomplete="off" spellcheck="false" aria-label="成绩单获得总学分" placeholder="粘贴获得总学分这一行"></textarea>
+ <p class="hint">两栏可分开导入，留空的一栏不覆盖旧记录。仅保留数值和导入日期，不保存原始文本。</p>`,'核对导入结果')}`);
+}
+function previewSecondImport(record,hasProgress,hasTranscript){
+ const s=K.secondStats(record,db.extra);
+ sheet('核对二课导入',`<p class="warning">请确认这些是本人在校方页面查看的真实结果。${hasProgress?'本次替换七类进度。':'本次保留原分类进度。'}${hasTranscript?'本次更新成绩单总学分。':'本次保留已有成绩单总学分。'}</p>
+ ${secondSummary(s)}<div class="error" role="alert"></div>${act('secondConfirm','确认本人记录并保存','primary wide')}${act('secondImport','重新导入','link wide')}`);
+ pendingSecond=record;
+}
 function progress(){
  const s=K.stats(db);
  const review=s.modules.some(x=>x.official)&&!s.composed;
@@ -471,8 +526,7 @@ function progress(){
  ${s.modules.length?creditLegend():''}
  ${s.modules.map((m,i)=>moduleRow(m,i,true)).join('')||blank('同步主修进度或按培养方案添加分类','addplan','添加分类')}
  ${s.modules.length?'<p class="hint">在修学分不抵扣缺口。超过要求时，竖线标出该类学分要求。</p>':''}
- ${act('details',icon('info',16)+'第二课堂'+(db.extra!=null?'要求 '+db.extra+' 学分，':'')+'单独核对','link extraCheck')}
- </section>${s.conflicts.size||s.repeated.size||s.failed.length||s.pending.length?'<section class="card">'+title('待核对')+simpleRow('check','成绩记录','重复 '+s.repeated.size+' 门 · 冲突 '+s.conflicts.size+' 门 · 未通过 '+s.failed.length+' 门 · 待定 '+s.pending.length+' 门')+'</section>':''}
+ </section>${secondClassCard()}${s.conflicts.size||s.repeated.size||s.failed.length||s.pending.length?'<section class="card">'+title('待核对')+simpleRow('check','成绩记录','重复 '+s.repeated.size+' 门 · 冲突 '+s.conflicts.size+' 门 · 未通过 '+s.failed.length+' 门 · 待定 '+s.pending.length+' 门')+'</section>':''}
  </div></div>${gradesSection()}`;
 }
 function gradeList(){
@@ -603,7 +657,7 @@ function applyDownload(info){
 window.__kebanDownload=applyDownload;
 window.__kebanShowUpdate=()=>{if(native&&updateInfo)updateSheet();};
 window.__kebanEnableAutoSync=()=>{if(native&&!db.autoSync)write({...db,autoSync:true},"已开启自动同步",false);};
-window.__kebanVerificationRequired=needed=>{verificationNeeded=needed===true;if(verificationNeeded)toast('校方需要本人验证，点「完成校方验证」继续同步');if(hasData(db))top();};
+window.__kebanVerificationRequired=needed=>{verificationNeeded=needed===true;if(hasData(db))top();};
 
 function welcome(){
  return `<section class="welcome" aria-label="广财学伴">
@@ -621,6 +675,8 @@ function welcome(){
     <div class="networkIntro"><div>${icon('lock',20)}<b>仅在当前页面显示</b></div><p>可以粘贴表格或手动录入。刷新或关闭后记录丢失，请勿在公用设备上导入。</p></div>
     ${oldWeb?act('legacy','处理旧版浏览器记录','soft wide'):''}
     ${act('sync','导入我的数据','primary wide enter')}${act('how','教务系统访问指南','link helpLink')}`}
+    ${!locked&&!storageError?act('secondView','第二课堂学分记录','link wide'):''}
+    ${previous&&!locked&&!storageError?act('undo','恢复上一版数据','link wide'):''}
     <div class="welcomeFoot">${native?act('how','连接帮助','link')+'<span>·</span>':''}${act('privacy','隐私说明','link')}<span>·</span>非官方应用</div>
    </div>
   </div></section>`;
@@ -633,9 +689,9 @@ function render(animate=true){
  target.innerHTML=({home,table,progress})[page]();
  if(animate&&!matchMedia('(prefers-reduced-motion: reduce)').matches)target.animate([{opacity:.55,transform:'translateY(6px)'},{opacity:1,transform:'none'}],{duration:280,easing:'cubic-bezier(.22,.8,.22,1)'});
 }
-function go(where){dialog.close();if(where==='grades')where='progress';page=where;if(page==='home')chosen=K.today();if(page==='table'){viewWeek=todayWeek();courseKw='';}if(page==='progress'){kw=filter='';}render();window.scrollTo(0,0);}
+function go(where){pendingSecond=null;dialog.close();if(where==='grades')where='progress';page=where;if(page==='home')chosen=K.today();if(page==='table'){viewWeek=todayWeek();courseKw='';}if(page==='progress'){kw=filter='';}render();window.scrollTo(0,0);}
 function sheet(label,content,allowsSync=false){
- updateSheetVisible=false;
+ pendingSecond=null;updateSheetVisible=false;
  sheetAllowsSync=allowsSync;
  dialog.innerHTML=`<div class="sheetHead"><h2 id="sheetTitle">${e(label)}</h2>${act('close',icon('close',18),'round','关闭')}</div><div class="sheetBody">${content}</div>`;
  if(!dialog.open)dialog.showModal();dialog.querySelector('.sheetBody').scrollTop=0;
@@ -700,14 +756,15 @@ function edit(kind,i=-1){
 
 function settings(){
  sheet('设置',`<div class="settings">
- ${simpleRow('sync',native?(verificationNeeded?'完成校方验证':'同步全部'):'导入数据',native?'自动查询五项记录 · '+(db.webVPN?'学校 WebVPN':'校园网 HTTPS'):'粘贴教务表格')}
+ ${simpleRow('sync',native?'同步全部':'导入数据',native?'自动查询五项记录 · '+(db.webVPN?'学校 WebVPN':'校园网 HTTPS'):'粘贴教务表格')}
  ${native?simpleRow('loginSetup','自动登录账号','记住学号和密码 · 仅在本机加密保存'):''}
- ${native?simpleRow('autoSync','打开应用自动同步',db.autoSync?'已开启 · 打开应用或切回前台时自动登录并同步':'已关闭 · 打开应用不联网，需手点同步',db.autoSync?'开':'关'):''}
+ ${native?simpleRow('autoSync','打开应用自动同步',db.autoSync?'已开启 · 打开应用或切回前台时自动登录并同步':'已关闭 · 不自动连接校方，需手点同步',db.autoSync?'开':'关'):''}
  ${native?simpleRow('checkupdate','检查更新','当前版本 '+APP_VERSION+' · 联网时自动检查',updateInfo?('发现 '+updateInfo.version):(updateChecking?'正在检查…':'')):''}
  ${native?simpleRow(db.webVPN?'secure':'web','切换入口并同步',db.webVPN?'使用校园网或 VPN 客户端直连':'使用学校 WebVPN')+simpleRow('offline','离线导入','粘贴表格或逐条补录'):''}
  ${simpleRow('term','学期和教学周',db.start?(db.term||'本学期')+' · 第一周周一 '+db.start:'尚未设置')}
  ${simpleRow('times',timeLabel())}
  ${simpleRow('colors','课表配色','首页和课表使用相同规则',toneLabel())}
+ ${mobileHaptics?simpleRow('haptics','触感反馈','切换页面和选项时轻微震动',db.haptics?'开':'关'):''}
  ${simpleRow('plan','主修学分要求','总学分与分类要求')}
  ${K.kinds.map(k=>simpleRow('paste:'+k,names[k],(db.source[k]||'尚未导入')+' · '+dt(db.history[k]),db[k].length+' 条')).join('')}
  ${previous?simpleRow('undo','恢复上一版数据','限本次打开期间的上一次修改'):''}
@@ -744,12 +801,12 @@ function paste(kind){
 function preview(info){
  pending=info;
  const {set,notes,term,start}=info;
- const rows=K.kinds.filter(k=>set[k].length);
- const missing=K.kinds.filter(k=>!set[k].length);
+ const rows=K.kinds.filter(k=>set[k].length||(k==='courses'&&info.clearSchedule));
+ const missing=K.kinds.filter(k=>!rows.includes(k));
  sheet('核对同步内容',`${notes.length?'<div class="warning">'+notes.map(e).join('<br>')+'</div>':''}
  ${term?'<p class="hint">'+e(term)+(start?' · 第一周周一 '+e(start):'')+'</p>':''}
  ${!info.school&&set.courses.length&&!start?field('monday','核对第一周的星期一',term&&term!==db.term?'':db.start,'date','id="firstMonday" min="2000-01-01" max="2100-01-01"')+'<div class="error" role="alert"></div>':''}
- ${rows.map(k=>`<details><summary>${names[k]}　${set[k].length} 条</summary>${set[k].map(r=>`<div class="preview"><b>${e(r.name)}</b><span>${k==='plans'?(r.done??'待核对')+' / '+r.need:k==='grades'?(screenshot?'已隐藏':e(r.score))+' · '+r.credit+' 学分':e('周'+days[r.day-1]+' '+period(r)+' · '+r.weeks+' 周 '+room(r))}</span></div>`).join('')}</details>`).join('')}
+ ${rows.map(k=>`<details><summary>${names[k]}　${set[k].length} 条${k==='courses'&&info.clearSchedule?' · 校方反馈无排课':''}</summary>${k==='courses'&&info.clearSchedule?'<p class="warning">确认后将清空原课表，请先核对学期与学校排课通知。</p>':''}${set[k].map(r=>`<div class="preview"><b>${e(r.name)}</b><span>${k==='plans'?(r.done??'待核对')+' / '+r.need:k==='grades'?(screenshot?'已隐藏':e(r.score))+' · '+r.credit+' 学分':e('周'+days[r.day-1]+' '+period(r)+' · '+r.weeks+' 周 '+room(r))}</span></div>`).join('')}</details>`).join('')}
  ${info.unplaced?.length?'<p class="hint">时间待定　'+info.unplaced.map(e).join('、')+'</p>':''}
  ${missing.length?'<p class="hint">未包含'+missing.map(k=>names[k]).join('、')+'，'+(hasData(db)?'将保留已有记录。':'将留空。')+'</p>':''}
  ${hasData(db)&&rows.length?(info.school?'<p class="warning">请核对是否为同一账号。同步会替换以上类别，并清除上次撤销记录。更换账号请取消并先退出。</p>':'<p class="hint">确认后将替换以上整类记录。本次使用期间可从设置恢复上一版。</p>'):''}
@@ -764,18 +821,25 @@ function applyInfo(info,merge=false,hidden=false){
  }
  const {set,term,start,school}=info;
  const full=school&&(set.courses.length||info.clearSchedule)&&set.grades.length>0&&set.plans.length>0&&!!term&&!!start;
- const d=full?{...newData(),periods:db.periods,campusArea:db.campusArea,colorMode:db.colorMode,autoSync:db.autoSync}:toReal();
+ const d=full?{...newData(),periods:db.periods,campusArea:db.campusArea,colorMode:db.colorMode,autoSync:db.autoSync,haptics:db.haptics,secondClass:db.secondClass}:toReal();
  if(school){
   d.webVPN=info.webVPN;
   if(set.grades.length)d.metrics=info.metrics;
-  d.campus=info.campus;
-  d.history.campus=Date.now();
+  // A full primary sync is not a full supplemental sync. Preserve any
+  // absent/invalid supplemental response; a verified [] explicitly clears it.
+  d.campus={...db.campus,...info.campus};
+  for(const key of Object.keys(K.extraColumns)){
+   if(Object.hasOwn(info.campus,key))d.history['campus_'+key]=Date.now();
+   else if(db.history['campus_'+key]||db.history.campus)d.history['campus_'+key]=db.history['campus_'+key]||db.history.campus;
+  }
+  if(Object.keys(info.campus).length)d.history.campus=Date.now();
+  else if(db.history.campus)d.history.campus=db.history.campus;
  }
  for(const k of K.kinds)if(set[k].length||(k==='courses'&&info.clearSchedule)){
   d[k]=merge?d[k].concat(set[k].filter(x=>!d[k].some(y=>K.unique(k,x)===K.unique(k,y)))):set[k];
   update(d,k,school?'教务同步':'表格导入');
  }
- if(set.plans.length){d.combine=!!info.verified;d.extra=info.extra??null;}
+ if(set.plans.length){d.combine=!!info.verified;d.extra=info.extra??db.extra??null;}
  if(set.courses.length||info.clearSchedule){
   if(term)d.term=term;
   if(start)d.start=start;
@@ -796,13 +860,18 @@ function applyInfo(info,merge=false,hidden=false){
 window.receiveSchool=function(payload,webVPN=true,hidden=false){
  try{
   if(!native||locked||storageError||typeof payload!=='string'||payload.length>1800000){
-   if(hidden)toast(locked||storageError?'自动同步已完成，请先处理本机提示':'自动同步已完成');return;
+   if(hidden)toast(locked||storageError?'自动同步未保存，请先处理本机提示':'自动同步未收到有效数据，原记录已保留');return;
   }
   const info=K.reconcile(JSON.parse(payload));
   info.school=true;info.webVPN=webVPN!==false;
-  const shrinking=hasData(db)&&(info.set.grades.length<db.grades.length||info.set.plans.length<db.plans.length);
+  const shrinking=hasAcademicData(db)&&(info.set.grades.length<db.grades.length||info.set.plans.length<db.plans.length);
+  // Locally entered second-class credits alone cannot establish a school account identity.
+  const continuity=K.academicContinuity(db,info.set)&&(!hasData(db)||hasAcademicData(db));
+  if(!continuity)info.notes.push('无法确认新记录和本机记录属于同一账号，已保留原记录。请核对后再更新；换号请先退出登录。');
   if(shrinking)info.notes.push('记录条数变少，请确认学期和账号');
-   const loss=info.start&&info.term===K.termCode(db.term)&&info.set.courses.length&&!info.clearSchedule?
+  const progressLoss=info.set.plans.length?K.progressLoss(db.plans,info.set.plans):[];
+  if(progressLoss.length)info.notes.push('本次有已获学分或已认定课程减少，已保留原记录，请核对学校更正或页面缺项后再确认。');
+  const loss=info.start&&info.term===K.termCode(db.term)&&(info.set.courses.length||info.clearSchedule)?
     K.scheduleLoss(db.courses,info.set.courses):[];
    if(loss.length){
     const labels=screenshot?'':'（'+loss.slice(0,4).join('、')+(loss.length>4?'等':'')+'）';
@@ -812,9 +881,9 @@ window.receiveSchool=function(payload,webVPN=true,hidden=false){
    info.set.courses=[];
    info.notes.push('课表与学校周历未对应，已保留原课表。请稍后重新同步。');
   }
-  const firstSchedule=!hasData(db)&&info.start&&info.set.courses.length&&!info.set.skipped&&!info.set.uncertain;
+  const firstSchedule=!hasData(db)&&info.start&&info.set.courses.length&&!info.set.grades.length&&!info.set.plans.length&&!info.set.skipped&&!info.set.uncertain;
   if(hidden){
-   const auto=(info.automatic&&!shrinking&&!loss.length)||firstSchedule;
+   const auto=(info.automatic&&continuity&&!shrinking&&!loss.length&&!progressLoss.length)||firstSchedule;
    if(auto){
     // A data-bearing sheet may retain array indexes or an unsubmitted form.
     // Do not replace the underlying records while those controls are in use.
@@ -822,13 +891,18 @@ window.receiveSchool=function(payload,webVPN=true,hidden=false){
     applyInfo(info,false,true);return;
    }
    const got=!!(info.set.courses.length||info.set.grades.length||info.set.plans.length||info.clearSchedule);
-   toast(got?'自动同步已读取新内容，请手动点「同步全部」核对':'自动同步完成');
+   toast(got?'自动同步已读取新内容，请手动点「同步全部」核对':'自动同步未读取有效记录，原记录已保留');
    return;
   }
-  if((info.automatic&&!shrinking&&!loss.length)||firstSchedule)applyInfo(info);else preview(info);
+  if((info.automatic&&continuity&&!shrinking&&!loss.length&&!progressLoss.length)||firstSchedule)applyInfo(info);else preview(info);
  }catch{toast(hidden?'自动同步内容未通过检查，原数据已保留':'同步内容未通过检查，原数据已保留');}
 };
 function cmd(s){if(native)location.href='https://keban.invalid/cmd/'+s;}
+// Only deliberate foreground gestures get feedback; background sync never vibrates.
+function haptic(kind='selection'){
+ if(!mobileHaptics||!db.haptics||locked||storageError)return;
+ try{vault('haptic',kind);}catch{}
+}
 function details(){
  const s=K.stats(db);
  sheet('统计说明',`<p class="hint">学分要求 · ${dt(db.history.plans)}</p><p>主修已获学分以学业进度各大类的合计为准。培养方案中的通识必修可能已经包含体育，核对后才汇总。</p>
@@ -839,8 +913,8 @@ function details(){
 function action(value){
  const [a,key,arg]=value.split(':'),i=Number(key);
  if(routes[a])return go(a);
- if(a==='close'){dialog.close();return;}
- if(screenshot&&['addgrade','editgrade','editcourse','addcourse','paste','details','check'].includes(a)){
+ if(a==='close'){pendingSecond=null;dialog.close();return;}
+ if(screenshot&&['addgrade','editgrade','editcourse','addcourse','paste','details','check','secondView','secondEdit','secondImport','secondConfirm','secondClearTranscript','secondRemoveTranscript','secondBrowser'].includes(a)){
   toast('截图脱敏中，点顶部眼睛图标恢复后再查看或编辑');return;
  }
  switch(a){
@@ -858,7 +932,7 @@ function action(value){
   const group=weekGroups(weekClasses()).find(g=>g.items.includes(db.courses[i])),tones=toneMap();
   if(group)sheet('课程时间重叠',group.items.map(x=>classRow(x,tones)).join(''));break;
  }
- 
+
 case 'weeks':sheet('选择教学周','<div class="weeks">'+Array.from({length:termWeeks()},(_,j)=>act('week:'+(j+1),j+1,j+1===viewWeek?'on':'')).join('')+'</div>');break;
  case 'week':dialog.close();page='table';viewWeek=Number.isInteger(i)?Math.min(termWeeks(),Math.max(1,i)):todayWeek();render();window.scrollTo(0,0);break;
  case 'next':case 'prev':case 'current':viewWeek=a==='current'?todayWeek():Math.min(termWeeks(),Math.max(1,viewWeek+(a==='next'?1:-1)));render();break;
@@ -871,6 +945,18 @@ case 'weeks':sheet('选择教学周','<div class="weeks">'+Array.from({length:te
  }
  case 'module':moduleView(i);break;
  case 'details':details();break;
+ case 'secondView':secondClassView();break;
+ case 'secondEdit':secondClassEdit();break;
+ case 'secondImport':secondClassImport();break;
+ case 'secondBrowser':if(native&&Object.hasOwn(secondPaths,key))cmd('second-'+key);break;
+ case 'secondConfirm':{
+  if(!pendingSecond||!dialog.open)break;
+  const d=toReal();d.secondClass=K.cleanSecond(pendingSecond);
+  if(write(d,'二课数据已在本机更新')){pendingSecond=null;haptic('confirm');if(hasData(d))go('progress');}break;
+ }
+ case 'secondClearTranscript':if(db.secondClass.transcript)sheet('清除成绩单总学分','<p>只清除本机已导入的成绩单总学分，分类已获学分不受影响。</p>'+act('secondRemoveTranscript','确认清除','danger wide')+act('close','取消','link wide'));break;
+ case 'secondRemoveTranscript':{const d=toReal();delete d.secondClass.transcript;if(write(d,'本机成绩单总学分已清除')&&hasData(d))go('progress');break;}
+
  case 'plan':{const idx=key!==undefined?i:db.plans.findIndex(x=>K.totalName(x.name));edit('plans',idx===-1?-2:idx);break;}
  case 'addplan':edit('plans');break;
  case 'grade':{
@@ -900,11 +986,12 @@ case 'weeks':sheet('选择教学周','<div class="weeks">'+Array.from({length:te
   updateSheet();cmd('update');break;
  case 'loginSetup':dialog.close();cmd('login-setup');break;
  case 'verifyLogin':dialog.close();cmd('verify-login');break;
+ case 'haptics':if(mobileHaptics){if(write({...db,haptics:!db.haptics},db.haptics?'已关闭触感反馈':'已开启触感反馈',false)&&db.haptics)haptic();}break;
  case 'autoSync':write({...db,autoSync:!db.autoSync},db.autoSync?'已关闭打开应用自动同步':'已开启，下次打开应用会自动登录并同步');break;
  case 'scrollGrades':{const gs=$('#gradesSection');if(gs&&gs.scrollIntoView)gs.scrollIntoView({behavior:'smooth',block:'start'});break;}
  case 'settings':settings();break;
  case 'mask':{
-  screenshot=!screenshot;dialog.close();dialog.innerHTML='';
+  screenshot=!screenshot;pendingSecond=null;dialog.close();dialog.innerHTML='';
   render(false);toast(screenshot?'截图脱敏已开启，设置中可关闭':'已恢复正常显示');break;
  }
  case 'paste':paste(key);break;
@@ -919,7 +1006,7 @@ case 'weeks':sheet('选择教学周','<div class="weeks">'+Array.from({length:te
   const v=campusTimes[key];if(!v)break;
   if(write({...db,campusArea:key,periods:v.periods.slice()},'已切换为'+v.name))action('times');break;
  }
- case 'privacy':sheet('数据与隐私',`<p>广财学伴是非官方工具。${storageNote()}。没有自建账号、统计服务或学业上传接口。</p>${native?'<p>快捷登录时，学伴在本机接收账号和密码，仅交给核对过的学校 WebVPN 密码表单。勾选「自动登录」后，账号和密码用 Android 密钥库加密保存在应用私有目录（不进入系统备份，不写入学业记录或导出），只用于下次同步自动登录；未勾选时只保存学号。退出登录或清除本机数据时全部删除，密码框始终遮挡显示。也可直接使用校方原页。验证码由本人完成。</p><p>课表、成绩及学分以普通 JSON 保存在应用私有目录，不额外加密，也不进入系统备份；打开应用无需再输入密码或指纹。请为手机设置锁屏并妥善保管。开启「打开应用自动同步」且本机已保存自动登录信息时，打开应用或切回前台会自动联网登录并同步学业信息；可在设置中关闭，关闭后打开应用不联网。校方登录状态会保留在本机，失效后需要重新认证。换人前请退出并清除本机数据。截图会包含当前显示的内容，建议先打开「截图脱敏」。</p>':'<p>网页不读取学校登录状态。旧版浏览器记录请在首页单独清除。</p>'}<p class="hint">联网时会向 GitHub 请求公开版本信息以检查更新，不发送账号、学号、密码或学业数据。</p><p class="hint">剪贴板可能同步到其他设备，请避开敏感内容。调课、成绩与毕业结论以学校为准。</p>`);break;
+ case 'privacy':sheet('数据与隐私',`<p>广财学伴是非官方工具。${storageNote()}。没有自建账号、统计服务或学业上传接口。</p>${native?'<p>快捷登录时，学伴在本机接收账号和密码，仅交给核对过的学校 WebVPN 密码表单。勾选「自动登录」后，账号和密码用 Android 密钥库加密保存在应用私有目录（不进入系统备份，不写入学业记录或导出），只用于下次同步自动登录；未勾选时只保存学号。退出登录或清除本机数据时全部删除，密码框始终遮挡显示。也可直接使用校方原页。验证码由本人完成。</p><p>课表、成绩及学分以普通 JSON 保存在应用私有目录，不额外加密，也不进入系统备份；打开应用无需再输入密码或指纹。请为手机设置锁屏并妥善保管。开启「打开应用自动同步」且本机已保存自动登录信息时，打开应用或切回前台会自动联网登录并同步学业信息；可在设置中关闭，关闭后不自动连接教务；公开版本检查仍可能联网。校方登录状态会保留在本机，失效后需要重新认证。换人前请退出并清除本机数据。截图会包含当前显示的内容，建议先打开「截图脱敏」。</p>':'<p>网页不读取学校登录状态。旧版浏览器记录请在首页单独清除。</p>'}<p class="hint">联网时会向 GitHub 请求公开版本信息以检查更新，不发送账号、学号、密码或学业数据。</p><p class="hint">剪贴板可能同步到其他设备，请避开敏感内容。调课、成绩与毕业结论以学校为准。</p>`);break;
  case 'legacy':if(!native&&oldWeb)sheet('处理旧版记录','<p>检测到旧版浏览器存储。若是本人保存的数据，可临时打开并清除原来的明文及备份。关闭后无法恢复。也可只清除旧版记录。</p>'+act('legacyOpen','临时打开并清除旧版存储','primary wide')+act('clear','只清除旧版记录','danger wide'));break;
  case 'legacyOpen':if(!native&&oldWeb){
   try{
@@ -930,7 +1017,7 @@ case 'weeks':sheet('选择教学周','<div class="weeks">'+Array.from({length:te
  case 'clear':sheet(native?'退出登录':'清除本机数据','<p>将清除校方登录状态，删除本机课表、成绩、学分、备份和设置，无法恢复。学校的原始记录不会改变。</p>'+act('clearAll',native?'确认退出并清除':'确认清除','danger wide')+act('close','取消','link wide'));break;
  case 'clearAll':{
   screenshot=false;scheduleView='grid';verificationNeeded=false;
-  const hadLegacy=oldWeb;previous=pending=null;kw=filter=courseKw='';db=newData();oldWeb=false;
+  const hadLegacy=oldWeb;previous=pending=pendingSecond=null;kw=filter=courseKw='';db=newData();oldWeb=false;
   dialog.close();dialog.innerHTML='';$('#flash').textContent='';
   let cleared=true;
   try{if(native&&vault('wipe')!=='ok')cleared=false;}catch{cleared=false;}
@@ -945,7 +1032,7 @@ case 'weeks':sheet('选择教学周','<div class="weeks">'+Array.from({length:te
  case 'undo':sheet('恢复上一版','<p>将用上一次保存前的记录替换当前数据。</p>'+act('restore','确认恢复','primary wide'));break;
  case 'restore':if(previous&&write(previous,'已恢复',false))go('home');break;
  case 'delete':sheet('删除记录','<p>仅删除本机的「'+e(db[key][+arg].name)+'」，不会改动校方记录。</p>'+act('remove:'+key+':'+arg,'确认删除','danger wide'));break;
- case 'remove':{const d=toReal();d[key].splice(+arg,1);if(key==='plans')d.combine=false;update(d,key,'本人修改');write(d,'已删除，可在设置恢复');break;}
+ case 'remove':{const d=toReal();d[key].splice(+arg,1);if(key==='plans')d.combine=false;update(d,key,'本人修改');write(d,hasData(d)?'已删除，可在设置恢复':'已删除，可在当前页面恢复');break;}
  case 'offline':offline();break;
  case 'web':case 'secure':launchSync(a==='web');break;
  case 'how':networkHelp();break;
@@ -955,7 +1042,11 @@ case 'weeks':sheet('选择教学周','<div class="weeks">'+Array.from({length:te
 }
 document.addEventListener('click',ev=>{
  const b=ev.target.closest('button[data-a]');
- if(b){action(b.dataset.a);return;}
+ if(b){
+  const value=b.dataset.a, a=value.split(':')[0];
+  if((routes[a]&&a!==page)||['layout','palette','week','next','prev','current','day','mask','autoSync','confirm','merge'].includes(a))haptic();
+  action(value);return;
+ }
  if(ev.target===dialog){const r=dialog.getBoundingClientRect();if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom)dialog.close();}
 });
 document.addEventListener('input',ev=>{if(ev.target.id==='courseSearch'){courseKw=ev.target.value;$('#courseResults').innerHTML=allCourses(courseKw);}if(ev.target.id==='search'){kw=ev.target.value;$('#results').innerHTML=gradeList();}});
@@ -966,6 +1057,27 @@ document.addEventListener('change',ev=>{
 document.addEventListener('submit',ev=>{
  ev.preventDefault();const form=ev.target,v=Object.fromEntries(new FormData(form));
  const error=msg=>{form.querySelector('.error').textContent=msg;};
+ if(form.id==='secondImportForm'){
+  const progressText=String(v.progressText??''),transcriptText=String(v.transcriptText??'');
+  const hasProgress=progressText.trim()!=='',hasTranscript=transcriptText.trim()!=='';
+  if(!hasProgress&&!hasTranscript)return error('请至少粘贴一项校方结果。');
+  const p=hasProgress?K.parseSecondProgress(progressText):null,t=hasTranscript?K.parseSecondTranscript(transcriptText):null;
+  if(hasProgress&&!p)return error('未能完整识别七类名称及三项数值。请按校方分类进度重新复制，未改动本机记录。');
+  if(hasTranscript&&t===null)return error('未能唯一识别成绩单的「获得总学分」，请重新复制这一行，未改动本机记录。');
+  const next=K.cleanSecond({...db.secondClass,...p,...(hasProgress?{updated:Date.now()}:{}),...(hasTranscript?{transcript:{total:t,updated:Date.now()}}:{})});
+  previewSecondImport(next,hasProgress,hasTranscript);return;
+ }
+ if(form.id==='secondClassForm'){
+  const values={};
+  for(const [id] of K.secondCategories){
+   if(String(v[id]??'').trim()==='')continue;
+   const value=K.number(v[id]);
+   if(value===null)return error('请填写有效非负学分，最多两位小数。');
+   values[id]=value;
+  }
+  const d=toReal();d.secondClass=K.cleanSecond({values,updated:Date.now(),transcript:db.secondClass.transcript});
+  if(write(d,'第二课堂学分已保存')){haptic('confirm');if(hasData(d))go('progress');}return;
+ }
  if(form.id==='paste'){
   const set=K.parse(v.text,v.kind);
   if(!K.size(set))return error('没有识别到有效行，请检查表头、分隔符和数字。');
@@ -984,7 +1096,7 @@ document.addEventListener('submit',ev=>{
   if(d[k].some((x,j)=>idx!==j&&K.unique(k,x)===K.unique(k,item)))return error('已有相同记录，请打开原记录编辑。');
   if(idx>=0)d[k][idx]=item;else d[k].push(item);
   if(k==='plans')d.combine=!!v.combine;
-  update(d,k,'本人修改');write(d,'已保存到本机');
+  update(d,k,'本人修改');if(write(d,'已保存到本机'))haptic('confirm');
  }
 });
 let touch;
@@ -995,7 +1107,7 @@ window.localBack=()=>{if(dialog.open){dialog.close();return true;}if(page!=='hom
 window.__kebanUpdate=applyUpdate;
 let lastToday=K.today(),lastAuto=0;
 function autoSync(){
- if(!native||locked||storageError||temporary||!hasData(db)||!db.autoSync)return;
+ if(!native||locked||storageError||temporary||!hasAcademicData(db)||!db.autoSync)return;
  if(Date.now()-lastAuto<600000)return;
  lastAuto=Date.now();
  cmd(db.webVPN?'auto-web':'auto-direct');
@@ -1019,9 +1131,9 @@ document.addEventListener('visibilitychange',()=>{
  refresh();
  if(native)autoSync();
 });
-dialog.addEventListener?.('close',()=>{if(!dialog.open){pending=null;dialog.innerHTML='';}});
+dialog.addEventListener?.('close',()=>{if(!dialog.open){pending=pendingSecond=null;dialog.innerHTML='';}});
 if(!native)window.addEventListener?.('pagehide',()=>{
- previous=pending=null;db=newData();kw=filter=courseKw='';page='home';
+ previous=pending=pendingSecond=null;db=newData();kw=filter=courseKw='';page='home';
  dialog.close();dialog.innerHTML='';$('#bar').innerHTML='';$('#flash').textContent='';render(false);
 });
 render(false);

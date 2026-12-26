@@ -10,6 +10,90 @@ function createKebanCore() {
     const s=trim(x).replace(/\s*学分$/,'');
     return /^(?:\d{1,3})(?:\.\d{1,2})?$/.test(s) && +s<=max ? +s : null;
   }
+  // 第二课堂是独立毕业要求；不能将超额分类学分抵扣其他分类。
+  const secondCategories=Object.freeze([
+    ['thought','思想引领',2],['innovation','创新创业',2],['volunteer','志愿公益',1],
+    ['practice','实践实习',1.5],['arts','文体艺术',1.5],['skills','技能培训',1],['elite','菁英成长',1]
+  ].map(Object.freeze));
+  const secondStamp=x=>Number.isSafeInteger(x)&&x>0?x:null;
+  function cleanSecond(data){
+    const values={},expectations={};
+    if(data&&typeof data==='object'&&!Array.isArray(data)){
+      for(const [id] of secondCategories){
+        const value=number(data.values?.[id]);
+        if(value!==null)values[id]=value;
+        const current=number(data.officialProgress?.expectations?.[id]?.current);
+        const total=number(data.officialProgress?.expectations?.[id]?.total);
+        if(current!==null&&total!==null)expectations[id]={current,total};
+      }
+    }
+    const out={values,updated:Object.keys(values).length?secondStamp(data?.updated):null};
+    // Only retain copied-page provenance if all seven exact categories and fields passed validation.
+    if(Object.keys(values).length===secondCategories.length&&Object.keys(expectations).length===secondCategories.length)
+      out.officialProgress={expectations};
+    const total=number(data?.transcript?.total);
+    if(total!==null)out.transcript={total,updated:secondStamp(data?.transcript?.updated)};
+    return out;
+  }
+  function hasSecondData(data){
+    const record=cleanSecond(data);
+    return Object.keys(record.values).length>0||record.transcript!=null;
+  }
+  // Access to the school's current second-class portal is HTTP only. Read text explicitly
+  // copied by the user, never fetch the site or obtain account/cookie/session data.
+  function secondText(text){
+    if(typeof text!=='string'||text.length>120000)return null;
+    return text.normalize('NFKC').replace(/[\u200b-\u200f\ufeff]/g,'').replace(/\r\n?/g,'\n');
+  }
+  function parseSecondProgress(text){
+    const body=secondText(text);
+    if(!body)return null;
+    const labels=secondCategories.map(x=>x[1]).join('|');
+    // Categories are exact display names (not approximate matches or inferred activity titles).
+    const marker=new RegExp('(^|[\\s/|;；、:])('+labels+')(?=$|[\\s/|;；、:]|已获)','gm');
+    const cards=[...body.matchAll(marker)];
+    const values={},expectations={},seen=new Set();
+    function tags(block,label){
+      // Accept the observed card text with spaces, line breaks, slashes, or a colon.
+      return [...block.matchAll(new RegExp('(?:^|[\\s/|;；、])'+label+'(?=\\s|:|[-+0-9])\\s*:?\\s*([^\\s/|;；、]+)','g'))];
+    }
+    function amount(matches){return matches.length===1?number(matches[0][1]):null;}
+    for(let i=0;i<cards.length;i++){
+      const c=cards[i],id=secondCategories.find(x=>x[1]===c[2])[0];
+      const block=body.slice(c.index+c[0].length,cards[i+1]?.index??body.length);
+      const e=tags(block,'已获'),cur=tags(block,'当前预期'),all=tags(block,'总预期');
+      // The portal's "优先提升" recommendation repeats a category outside its
+      // actual card. Ignore such headings only if no exact score-field label exists.
+      if(!e.length&&!cur.length&&!all.length)continue;
+      const earned=amount(e),current=amount(cur),total=amount(all);
+      if(seen.has(id)||earned===null||current===null||total===null)return null;
+      seen.add(id);values[id]=earned;expectations[id]={current,total};
+    }
+    if(seen.size!==secondCategories.length)return null;
+    return {values,officialProgress:{expectations}};
+  }
+  function parseSecondTranscript(text){
+    const body=secondText(text);
+    if(!body)return null;
+    const hits=[...body.matchAll(/(?:^|[\s:|/])获得总学分\s*:?\s*([^\s/|;；、<>]+)/g)];
+    return hits.length===1?number(hits[0][1]):null;
+  }
+  function secondStats(data,planNeed){
+    const {values,updated,officialProgress,transcript}=cleanSecond(data);
+    const need=number(planNeed)??10;
+    const standard=need===10;
+    const rows=secondCategories.map(([id,name,target])=>{
+      const done=values[id]??null,expectation=officialProgress?.expectations[id];
+      return {id,name,need:standard?target:null,done,gap:standard&&done!==null?Math.max(0,round(target-done)):null,
+        expectedCurrent:expectation?.current??null,expectedTotal:expectation?.total??null};
+    });
+    const known=rows.filter(r=>r.done!==null).length;
+    const total=known?add(rows.filter(r=>r.done!==null).map(r=>r.done)):null;
+    const credited=standard&&known?add(rows.filter(r=>r.done!==null).map(r=>Math.min(r.need,r.done))):null;
+    const gap=standard&&known===rows.length?add(rows.map(r=>r.gap)):null;
+    return {rows,need,standard,known,total,credited,gap,updated,progressCopied:!!officialProgress,
+      transcriptTotal:transcript?.total??null,transcriptUpdated:transcript?.updated??null};
+  }
   const today = () => new Date(Date.now()+28800000).toISOString().slice(0,10);
   const offset = (iso,n) => new Date(Date.parse(iso+'T00:00:00Z')+86400000*n).toISOString().slice(0,10);
   const weekday = iso => (new Date(iso+'T00:00:00Z').getUTCDay()+6)%7+1;
@@ -80,8 +164,9 @@ function createKebanCore() {
     const safe={};
     for(const [k,cols] of Object.entries(extraColumns)){
       if(!Array.isArray(raw?.[k]))continue;
-      safe[k]=raw[k].slice(0,500).filter(x=>Array.isArray(x)&&x.length===cols.length&&trim(x[0]))
-        .map(x=>x.map(v=>trim(v).replace(/\d{10,}/g,'••••').slice(0,100)));
+      // A malformed response is not evidence that the school returned an empty list.
+      if(raw[k].length>500||raw[k].some(x=>!Array.isArray(x)||x.length!==cols.length||!trim(x[0])))continue;
+      safe[k]=raw[k].map(x=>x.map(v=>trim(v).replace(/\d{10,}/g,'••••').slice(0,100)));
     }
     return safe;
   }
@@ -463,6 +548,44 @@ function createKebanCore() {
     const sep=['\t','|',';','，',','].find(c=>all[0].includes(c));
     return rows(all.map(x=>sep?csvLine(x,sep):x.trim().split(/\s+/)),defaultKind);
   }
+  // A verified target total is not proof that all earned-credit rows were read.
+  // Do not silently discard a previously recognized credit or course item.
+  function progressLoss(previous,next){
+    const norm=n=>key(n).replace(/[()（）\[\]【】]/g,'');
+    const credits=items=>{
+      const out=new Map();
+      for(const item of items||[]){
+        if(!(item.acquired>0))continue;
+        const id=item.code?'#'+key(item.code):'~'+key(item.name);
+        out.set(id,round((out.get(id)||0)+item.acquired));
+      }
+      return out;
+    };
+    const after=new Map((next||[]).map(p=>[norm(p.name),p]));
+    return (previous||[]).filter(p=>{
+      const current=after.get(norm(p.name));
+      if(p.done>0&&(!current||current.done==null||current.done<p.done))return true;
+      const earned=credits(p.items),incoming=credits(current?.items);
+      return [...earned].some(([id,value])=>(incoming.get(id)||0)<value);
+    }).map(p=>p.name);
+  }
+  // No verified school account identifier is available. A destructive automatic
+  // replacement must have matching academic history; changed grades require review.
+  function academicContinuity(previous,next){
+    if(!previous||!kinds.some(k=>previous[k]?.length))return true;
+    if(!previous.grades?.length||!next.grades?.length)return false;
+    const signature=g=>JSON.stringify([unique('grades',g),key(g.name),g.credit,key(g.score),g.point??null,!!g.minor]);
+    const counts=new Map();
+    for(const g of next.grades){const sig=signature(g);counts.set(sig,(counts.get(sig)||0)+1);}
+    for(const g of previous.grades){
+      const sig=signature(g),n=counts.get(sig)||0;
+      if(!n)return false;
+      counts.set(sig,n-1);
+    }
+    const targets=rows=>rows.map(r=>[key(r.name).replace(/[()（）\[\]【】]/g,''),r.need]).sort((a,b)=>a[0].localeCompare(b[0]));
+    if(previous.plans?.length&&JSON.stringify(targets(previous.plans))!==JSON.stringify(targets(next.plans||[])))return false;
+    return true;
+  }
   // Compare two independent screens. No per-major targets are baked in.
   function reconcile(parts){
     const set=empty(),notes=[];
@@ -477,6 +600,8 @@ function createKebanCore() {
       return undefined;
     };
     let invalid=0;
+    const normalizedTargets=Object.keys(targets).map(norm);
+    if(new Set(normalizedTargets).size!==normalizedTargets.length){invalid++;notes.push('培养方案存在重复分类名称，暂不更新主修学分');}
     const findTarget=name=>{
       if(Object.prototype.hasOwnProperty.call(targets,name))return [name,targets[name]];
       const n=norm(name);
@@ -485,13 +610,17 @@ function createKebanCore() {
     };
     for(const p of groups){
       const name=trim(p.name);
-      if(!name||mapped.has(name)||number(p.done)===null){invalid++;continue;}
+      if(!name||[...mapped.keys()].some(k=>norm(k)===norm(name))||number(p.done)===null){invalid++;notes.push('进度分类名称重复或不完整，暂不更新主修学分');continue;}
       const tw=findTarget(name),progNeed=number(p.need);
       // 要求学分以培养方案为准；进度页的分模块合计可能与培养方案口径不同。
       const need=tw?number(tw[1]):progNeed;
       const entry=clean('plans',{name,need,done:p.done,items:p.items});
       if(!entry){invalid++;continue;}
-      for(const item of entry.items)if(item.code&&item.acquired>0)codes.set(key(item.code),name);
+      for(const item of entry.items)if(item.code&&item.acquired>0){
+        const id=key(item.code);
+        if(codes.has(id)&&codes.get(id)!==name){invalid++;notes.push('有课程学分跨分类重复，暂不更新主修学分');}
+        codes.set(id,name);
+      }
       const sum=add(entry.items.map(a=>a.acquired||0));
       if(sum!==entry.done)notes.push(name+'明细与合计不同，按教务合计展示');
       mapped.set(name,entry);
@@ -534,7 +663,7 @@ function createKebanCore() {
     return {set,notes,verified,term,clearSchedule,unplaced,metrics,campus,start:calendar?cal.start:'',extra:verified?number(plan.extra):null,
       automatic:verified&&(set.courses.length>0||clearSchedule)&&set.grades.length>0&&!set.skipped&&!set.uncertain&&calendar};
   }
-  return {days,trim,key,number,add,round,extraColumns,supplements,approvedMetrics,parseMetrics,pointOf,performance,isMinor,termCode,timePair,today,offset,weekday,week,monday,shortDate,dayNo,sections,weekList,during,groupId,status,totalName,stats,courseKind,pendingNames,scheduleLoss,clean,unique,empty,kinds,size,join,header,parseSlot,rows,parse,reconcile};
+  return {days,trim,key,number,add,round,secondCategories,cleanSecond,hasSecondData,parseSecondProgress,parseSecondTranscript,secondStats,extraColumns,supplements,approvedMetrics,parseMetrics,pointOf,performance,isMinor,termCode,timePair,today,offset,weekday,week,monday,shortDate,dayNo,sections,weekList,during,groupId,status,totalName,stats,courseKind,pendingNames,scheduleLoss,progressLoss,clean,unique,empty,kinds,size,join,header,parseSlot,rows,parse,academicContinuity,reconcile};
 }
 if (typeof module==='object')module.exports=createKebanCore();
 

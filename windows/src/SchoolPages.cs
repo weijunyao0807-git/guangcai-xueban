@@ -58,6 +58,21 @@ internal static class SchoolPages {
             &&service=="https://sec.gdufe.edu.cn/rump_frontend/loginFromCas";
     }
 
+    internal static bool CasTransition(string value) {
+        if(!Trusted(value))return false;
+        var u=new Uri(value);
+        return u.Host=="sec.gdufe.edu.cn"&&u.AbsolutePath=="/frontend_static/frontend/login/cas_login.html";
+    }
+    internal static string CasTransitionTarget(string value) {
+        if(!CasTransition(value))return null;
+        var u=new Uri(value);
+        if(u.Fragment!=""||!u.Query.StartsWith("?url=",StringComparison.Ordinal)||u.Query.Contains("&"))return null;
+        try {
+            string destination=Uri.UnescapeDataString(u.Query.Substring(5));
+            return PasswordPage(destination)?destination:null;
+        }catch{return null;}
+    }
+
     internal static bool Entry(string value) {
         if(!Trusted(value))return false;
         var u=new Uri(value); int i=u.AbsolutePath.IndexOf("/jsxsd",StringComparison.Ordinal);

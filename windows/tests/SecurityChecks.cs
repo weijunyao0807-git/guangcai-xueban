@@ -20,6 +20,13 @@ internal static class SecurityChecks {
         string address="https://sec.gdufe.edu.cn:443"+login+"?service=https%3A%2F%2Fsec.gdufe.edu.cn%2Frump_frontend%2FloginFromCas%2F";
         Check(SchoolPages.PasswordPage(address));Check(!SchoolPages.PasswordPage(address+"#test"));Check(!SchoolPages.PasswordPage(address+"&evil=1"));Check(!SchoolPages.PasswordPage(address.Replace("loginFromCas","evil")));
         Check(!SchoolPages.PasswordPage(address.Replace("/webvpn/","/invalid/")));
+        string trampoline="https://sec.gdufe.edu.cn/frontend_static/frontend/login/cas_login.html?url=";
+        string encoded=Uri.EscapeDataString(address);
+        Check(SchoolPages.CasTransitionTarget(trampoline+encoded)==address);
+        Check(SchoolPages.CasTransitionTarget(trampoline+encoded+"&url="+encoded)==null);
+        Check(SchoolPages.CasTransitionTarget(trampoline+encoded+"#test")==null);
+        Check(SchoolPages.CasTransitionTarget(trampoline+Uri.EscapeDataString(address+"&x=1"))==null);
+        Check(SchoolPages.CasTransitionTarget(trampoline+Uri.EscapeDataString("https://evil.invalid/"))==null);
         var q=new SyncPlan();var done=new HashSet<string>();
         Check(q.Next(done)=="progress");Check(q.CanSubmit);Check(q.Observed(done,"progress")=="wait");Check(!q.CanSubmit);
         done.Add("progress");Check(q.Observed(done,"")=="curriculum");done.Add("curriculum");Check(q.Observed(done,"")=="courses");

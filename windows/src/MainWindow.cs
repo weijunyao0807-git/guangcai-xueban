@@ -44,6 +44,8 @@ internal sealed class MainWindow: Form {
     bool portalEverUsed;
     string root,loginNonce,loginUrl;
     DateTime navStarted, loginDeadline, lastAuto=DateTime.MinValue;
+    DateTime? casTransitionSince;
+    bool casFallbackTried;
     SyncPlan plan=new SyncPlan();
     Dictionary<string,object> parts=new Dictionary<string,object>();
     int generation, scans,dashScans, portalNav;
@@ -133,6 +135,15 @@ internal sealed class MainWindow: Form {
             case "login-setup":await NativeLoginSetup();break;
             case "logout":case "forget-login":await ClearSession();break;
             case "guide":System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://xxb.gdufe.edu.cn/2023/0918/c11504a195544/page.htm"){UseShellExecute=true});break;
+            case "second-progress":case "second-transcript":
+                // Fixed external browser destinations; never add HTTP to school WebView allowlist.
+                bool launchFailed=false;
+                try {
+                    string address=cmd=="second-progress"?"http://2ketang.gdufe.edu.cn/#/pages/my/credit/progress":"http://2ketang.gdufe.edu.cn/#/pages/my/transcript/index";
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(address){UseShellExecute=true});
+                }catch{launchFailed=true;}
+                if(launchFailed)await Notice("请在系统浏览器打开学校第二课堂。");
+                break;
             case "check-update":MessageBox.Show(this,"Windows 端请从广财学伴 GitHub 页面下载新版。请保留本机数据目录，不要删除旧记录。","当前版本：2.0.2");break;
         }
     }
@@ -174,6 +185,7 @@ internal sealed class MainWindow: Form {
         }
         hidden=background;vpn=useVPN;root=null;parts.Clear();plan=new SyncPlan();scans=dashScans=0;
         tryingLogin=loginSent=busy=navActive=false;notBefore=DateTime.UtcNow;
+        casTransitionSince=null;casFallbackTried=false;
         portalNav=0;probedNavigation=-1;loginNonce=loginUrl=null;
         int id=++generation;
         var w=new WebView2{Dock=DockStyle.Fill};
@@ -355,6 +367,18 @@ internal sealed class MainWindow: Form {
                 if(id!=generation||portal==null||nav!=portalNav||portal.CoreWebView2.Source!=url)return;
                 if(error=="true"){QueueSchoolFailure(SchoolFailure.Message(500));return;}
             }
+            if(SchoolPages.CasTransition(url)){
+                DateTime now=DateTime.UtcNow;
+                if(!casTransitionSince.HasValue)casTransitionSince=now;
+                var elapsed=now-casTransitionSince.Value;
+                if(elapsed>TimeSpan.FromSeconds(15)){QueueSchoolFailure("统一身份认证连接超时，请切换入口或稍后重试。");return;}
+                if(!casFallbackTried&&elapsed>=TimeSpan.FromSeconds(2)){
+                    string target=SchoolPages.CasTransitionTarget(url);
+                    if(target!=null){casFallbackTried=true;portal.CoreWebView2.Navigate(target);}
+                }
+                notBefore=now.AddMilliseconds(500);return;
+            }
+            casTransitionSince=null;
             string academic=SchoolPages.Root(url);
             if(academic==null){
                 if(root!=null){root=null;parts.Clear();plan=new SyncPlan();}

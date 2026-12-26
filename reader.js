@@ -334,13 +334,21 @@ function readAcademicPage(K, options) {
       if(cert&&(!heads.includes('考级课程(等级)')||!heads.includes('考级时间')))continue;
       const ids=cert?[1,4,7,8,2,3,5,6]:cols.map(c=>heads.indexOf(K.key(c)));
       if(ids.some(x=>x<0))continue;
-      const rows=[];
-      for(const row of Array.from(table.rows).slice(cert?2:1,501)){
-        if(!visible(row)||row.cells.length<=Math.max(...ids))continue;
+      const rows=[],body=Array.from(table.rows).slice(cert?2:1);
+      let declaredEmpty=false,invalid=false;
+      if(body.length>500)return null; // Never replace complete records with truncated results.
+      for(const row of body){
+        if(!visible(row))continue;
+        const text=K.key(words(row));
+        if(!text)continue;
+        if(/^(?:暂无(?:相关)?(?:数据|记录)|没有查询到(?:相关)?(?:数据|记录)|未查询到(?:相关)?(?:数据|记录)|无(?:相关)?(?:数据|记录))[。！!]*$/.test(text)){declaredEmpty=true;continue;}
+        if(row.cells.length<=Math.max(...ids)){invalid=true;continue;}
         const data=ids.map(i=>visible(row.cells[i])?words(row.cells[i]).slice(0,100):'');
-        if(data[0]&&!/暂无数据|没有查询到/.test(data[0]))rows.push(data);
+        if(data[0])rows.push(data);else invalid=true;
       }
-      return rows;
+      // A header-only or malformed table is not an authenticated empty result.
+      if(invalid||(declaredEmpty&&rows.length))return null;
+      if(rows.length||declaredEmpty)return rows;
     }
     return null;
   }

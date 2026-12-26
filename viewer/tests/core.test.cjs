@@ -193,3 +193,69 @@ test('辅修成绩不计入主修估算学分和绩点，也不被误判为主�
  assert.equal(s.earned,3);assert.equal(s.modules[0].done,3);
  assert.equal(s.counted.length,1);assert.equal(K.performance(grades).gpa,4);
 });
+
+test('第二课堂：七类独立10学分，未知非零、超额不抵扣分类缺口',()=>{
+ const K=require('../dist/core.js');
+ const empty=K.secondStats(null,null);
+ assert.equal(empty.need,10);assert.equal(empty.total,null);assert.equal(empty.gap,null);
+ assert.equal(empty.rows.reduce((n,r)=>n+r.need,0),10);
+ const partial=K.secondStats({values:{thought:0,innovation:4,volunteer:-1,untrusted:99}},10);
+ assert.equal(partial.known,2);assert.equal(partial.total,4);assert.equal(partial.credited,2);assert.equal(partial.gap,null);
+ const all=K.secondStats({values:{thought:0,innovation:4,volunteer:1,practice:1.5,arts:1.5,skills:1,elite:1}},10);
+ assert.equal(all.total,10);assert.equal(all.credited,8);assert.equal(all.gap,2);
+ const wrong=K.secondStats({values:{thought:2}},12);assert.equal(wrong.standard,false);assert.equal(wrong.gap,null);assert.equal(wrong.rows[0].need,null);
+});
+
+test('规范化同义分类重复时拒绝累计并保留原计划',()=>{
+ const K=require('../dist/core.js');
+ const base={curriculum:{total:3,targets:{'通识(必修)':3}},progress:[{name:'通识(必修)',need:3,done:1,items:[]},{name:'通识必修',need:3,done:1,items:[]}]};
+ const info=K.reconcile(base);assert.equal(info.verified,false);assert.equal(info.automatic,false);assert.deepEqual(info.set.plans,[]);
+ base.curriculum={total:6,targets:{'通识(必修)':3,'通识必修':3}};base.progress.pop();
+ assert.equal(K.reconcile(base).verified,false);
+});
+
+const fakeSecondCards=[
+ ['思想引领','４.００'],['创新创业','1.25'],['志愿公益','1.00'],['实践实习','0.50'],
+ ['文体艺术','2.50'],['菁英成长','0.25'],['技能培训','1.00']
+];
+function fakeSecondProgress(cards=fakeSecondCards){return cards.map(([name,n],i)=>name+'\n虚构分类说明\n已获 '+n+' / 当前预期 '+(i===0?'0':'1.75')+' / 总预期 3.25').join('\n');}
+test('二课官网复制文本：七类别顺序独立，简繁小数及换行可读，预期、分类已获、成绩单总学分独立',()=>{
+ const parsed=K.parseSecondProgress(fakeSecondProgress([...fakeSecondCards].reverse()));
+ assert.equal(parsed.values.thought,4);assert.equal(parsed.values.elite,0.25);
+ const t=K.parseSecondTranscript('虚构成绩单\n获得总学分 ： ７.００\n查看详情 >');
+ const view=K.secondStats({...parsed,transcript:{total:t,updated:1}},10);
+ assert.equal(view.total,10.5);assert.equal(view.credited,7.5);assert.equal(view.gap,2.5);
+ assert.equal(view.transcriptTotal,7);
+ assert.equal(view.rows[0].expectedCurrent,1.75);assert.equal(view.rows[0].expectedTotal,3.25);
+ assert.equal(view.rows[0].done,4);
+ const current=K.secondStats({...parsed,transcript:{total:0}},8);
+ assert.equal(current.need,8);assert.equal(current.gap,null);assert.equal(current.credited,null);assert.equal(current.transcriptTotal,0);
+ assert.equal(K.hasSecondData({transcript:{total:0}}),true);
+});
+test('二课官网复制文本：拒绝缺类、重复类、非法数字、缺预期及不明确成绩单，保持未知',()=>{
+ for(const x of [
+  fakeSecondProgress(fakeSecondCards.slice(1)),fakeSecondProgress([...fakeSecondCards,fakeSecondCards[0]]),
+  fakeSecondProgress().replace('４.００','-2'),fakeSecondProgress().replace('1.25','1.251'),
+  fakeSecondProgress().replace('当前预期 0',''),fakeSecondProgress().replace('志愿公益','志愿社会'),
+  fakeSecondProgress().replace('已获 1.00','已获 1.00 / 已获 2.00'), '学号 TEST_ONLY'
+ ])assert.equal(K.parseSecondProgress(x),null,x);
+ for(const t of ['7','已获 7','获得总学分：-1','获得总学分:1.234','获得总学分 : 1\n获得总学分 : 2',
+  '当前预期 : 1','获得总学分 : 1.2.3'])assert.equal(K.parseSecondTranscript(t),null,t);
+ assert.equal(K.parseSecondTranscript('获得总学分\n：\n0 查看详情 >'),0);
+ const clean=K.cleanSecond({values:{thought:2},officialProgress:{expectations:{thought:{current:3,total:4}}},transcript:{total:6,updated:2,raw:'TEST_ONLY'},extra:'TEST_ONLY'});
+ assert.equal(clean.officialProgress,undefined);assert.deepEqual(clean.transcript,{total:6,updated:2});
+ assert.doesNotMatch(JSON.stringify(clean),/TEST_ONLY/);
+});
+
+test('二课官网完整页面复制兼容优先提升的重复类别标题及压平布局，不把优先提升与缺口当已获',()=>{
+ const pre='总学分进度 当前阶段：模拟学年 统计截止：本学期 ⚠ 优先提升 志愿公益 当前进度 0% — 还差 1.00 学分 建议多参加志愿公益相关活动 ';
+ const cards=fakeSecondCards.map(([name,n])=>name+' 100% 已获 '+n+' / 当前预期 0.75 / 总预期 3.25 ✓ 正常 已达标');
+ const suffix=' 查看成绩单 刷新数据 预期学分为学校根据培养方案制定的阶段目标，仅供参考';
+ for(const content of [pre+cards.join(' ')+suffix,pre+'\n'+cards.join('\n')+suffix,pre+'\n'+cards.join('\n').replaceAll(' / ','\n')+suffix]){
+  const p=K.parseSecondProgress(content);assert.ok(p);
+  assert.equal(p.values.volunteer,1);assert.equal(p.officialProgress.expectations.volunteer.current,0.75);
+  assert.equal(K.secondStats(p,10).total,10.5);
+ }
+ const duplicate=pre+cards.join(' ')+' '+cards[0]+suffix;
+ assert.equal(K.parseSecondProgress(duplicate),null);
+});

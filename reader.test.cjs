@@ -215,7 +215,11 @@ test('考试安排只收集必要列，等级考试支持双层表头，空查�
  const d=doc('kscj/djkscj_list','等级考试成绩',{tables:[cert]});
  assert.deepEqual(run(d,[],true,'certs').parts.certs[0],['考试甲','77','合格','秋季','77','','','']);
  const list=doc('ggly/ysgg_query','已收公告',{tables:[table(row('序号','标题','类别','发送人','发送时间','操作'))]});
- assert.deepEqual(run(list,[],true,'notices').parts.notices,[]);
+ assert.equal(run(list,[],true,'notices').parts.notices,undefined);
+ const empty=doc('ggly/ysgg_query','已收公告',{tables:[table(row('序号','标题','类别','发送人','发送时间','操作'),row(cell('暂无数据',6)))]});
+ assert.deepEqual(run(empty,[],true,'notices').parts.notices,[]);
+ const malformed=doc('ggly/ysgg_query','已收公告',{tables:[table(row('序号','标题','类别','发送人','发送时间','操作'),row('正在加载'))]});
+ assert.equal(run(malformed,[],true,'notices').parts.notices,undefined);
 });
 test('教学周自动读取多种日期格式，不猜测缺少的开课时间',()=>{
  const t=table(row('','星期日',...days.slice(0,6)),row('第1周','06','2026-09-07','08','09','10','11','12'));

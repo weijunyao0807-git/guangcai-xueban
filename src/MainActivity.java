@@ -56,6 +56,7 @@ public final class MainActivity extends Activity {
     LinearLayout shield;
     boolean sensitive, usingVPN, disposed, legacyHandled;
     int browserGeneration;
+    long lastHaptic;
     LinearLayout overlay, failure, tools;
     WebView app, portal;
     static final String NOTE_SYNC="请点击页面中的「教务系统」，登录成功后自动同步。请勿向任何人转发登录链接或验证码。";
@@ -139,6 +140,7 @@ public final class MainActivity extends Activity {
                         forgetSession();forgetLogin();clearBrowser(()->Toast.makeText(MainActivity.this,"已清除校方登录状态和保存的登录信息",Toast.LENGTH_SHORT).show());
                     }
                     else if("guide".equals(cmd))showGuide();
+                    else if("second-progress".equals(cmd)||"second-transcript".equals(cmd))openSecondInBrowser("second-progress".equals(cmd));
                     else if("check-update".equals(cmd))checkUpdate(true);
                     else if("update-auto".equals(cmd))checkUpdate(false);
                     else if("update".equals(cmd))openUpdate();
@@ -216,6 +218,19 @@ public final class MainActivity extends Activity {
             if(value==null||value.length()>RecordCipher.LIMIT+256)throw new IOException("size");
             JSONArray args=new JSONArray(value);
             String operation=args.getString(0);
+            if("haptic".equals(operation)){
+                if(!viewerReady||args.length()!=2)throw new IOException("operation");
+                String kind=args.getString(1);
+                if(!"selection".equals(kind)&&!"confirm".equals(kind))throw new IOException("operation");
+                long now=android.os.SystemClock.elapsedRealtime();
+                if(resumed&&now-lastHaptic>=90&&app!=null){
+                    lastHaptic=now;
+                    int feedback="confirm".equals(kind)&&Build.VERSION.SDK_INT>=30?
+                        android.view.HapticFeedbackConstants.CONFIRM:android.view.HapticFeedbackConstants.CLOCK_TICK;
+                    app.performHapticFeedback(feedback);
+                }
+                answer.confirm("ok");return;
+            }
             if("ready".equals(operation)){
                 legacyHandled=true;
                 if(!remembered)WebStorage.getInstance().deleteAllData();
@@ -357,6 +372,13 @@ public final class MainActivity extends Activity {
     private void showGuide(){
         try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(GUIDE)));}
         catch(ActivityNotFoundException e){Toast.makeText(this,"请用浏览器查看广财教务部的校外访问指南",Toast.LENGTH_LONG).show();}
+    }
+    private void openSecondInBrowser(boolean progress){
+        // Fixed public addresses only. The external browser handles user authentication;
+        // the school WebView HTTPS allowlist remains unchanged.
+        String destination=progress?"http://2ketang.gdufe.edu.cn/#/pages/my/credit/progress":"http://2ketang.gdufe.edu.cn/#/pages/my/transcript/index";
+        try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(destination)));}
+        catch(ActivityNotFoundException e){Toast.makeText(this,"请在系统浏览器打开学校第二课堂。",Toast.LENGTH_LONG).show();}
     }
     private void openSchoolInBrowser(boolean vpn){
         // Only the public landing page goes to the browser; never export cookies,
@@ -816,7 +838,7 @@ public final class MainActivity extends Activity {
                         login=new LoginPanel(this,url,saved,secret);
                         login.startAuto();
                     }else if(hiddenSync){
-                        requireVerification("自动同步需要重新验证，请点「完成校方验证」");
+                        requireVerification("请按校方页面提示重新登录或验证");
                         return;
                     }else{
                         login=new LoginPanel(this,url);
@@ -826,7 +848,7 @@ public final class MainActivity extends Activity {
                 }else useSchoolPage("请在上方校方页面完成登录或验证。");
             });
         }else if(hiddenSync&&SchoolPages.passwordPage(url)){
-            requireVerification("自动同步需要重新验证，请点「完成校方验证」");
+            requireVerification("请按校方页面提示重新登录或验证");
         }else{
             stageLabel.setText("请按校方页面提示登录或验证");
             status.setText("请在上方校方页面输入账号和密码完成登录。");

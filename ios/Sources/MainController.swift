@@ -55,6 +55,11 @@ final class MainController: UIViewController, WKNavigationDelegate, WKUIDelegate
     private var busy = false
     private var generation = 0
     private var timer: DispatchWorkItem?
+    private var navigationWatchdog: DispatchWorkItem?
+    private var activeNavigation: WKNavigation?
+    private var casTransitionSince: Date?
+    private var casFallbackTried = false
+    private var lastHaptic = Date.distantPast
     private var lastAuto = Date.distantPast
     private var reader = "", gateway = "", loginScript = ""
     private var clearing = false
@@ -145,6 +150,15 @@ final class MainController: UIViewController, WKNavigationDelegate, WKUIDelegate
                 guard let payload = args[1] as? String else { completionHandler("error"); return }
                 try store.save(payload); completionHandler("ok")
             case "wipe": try store.wipe(); completionHandler("ok")
+            case "haptic":
+                guard ready, let kind = args[1] as? String, ["selection", "confirm"].contains(kind) else { completionHandler("error"); return }
+                let now = Date()
+                if UIApplication.shared.applicationState == .active && now.timeIntervalSince(lastHaptic) >= 0.09 && (portal == nil || hidden) {
+                    lastHaptic = now
+                    if kind == "confirm" { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+                    else { UISelectionFeedbackGenerator().selectionChanged() }
+                }
+                completionHandler("ok")
             case "ready": ready = true; completionHandler("ok")
             default: completionHandler("error")
             }
@@ -167,6 +181,14 @@ final class MainController: UIViewController, WKNavigationDelegate, WKUIDelegate
         case "logout", "forget-login": clearSession()
         case "guide":
             if let url = URL(string:"https://xxb.gdufe.edu.cn/2023/0918/c11504a195544/page.htm") { UIApplication.shared.open(url) }
+        case "second-progress", "second-transcript":
+            // Open a fixed browser URL only on an explicit user tap; no HTTP inside the school WKWebView.
+            let address = cmd == "second-progress" ? "http://2ketang.gdufe.edu.cn/#/pages/my/credit/progress" : "http://2ketang.gdufe.edu.cn/#/pages/my/transcript/index"
+            if let url = URL(string: address) {
+                UIApplication.shared.open(url, options: [:]) { [weak self] ok in
+                    if !ok { self?.notice("请在系统浏览器打开学校第二课堂。") }
+                }
+            }
         case "check-update": nativeAlert("版本 2.0.1", "iOS 版使用已签名的 IPA 安装和续签；请从广财学伴项目获取新版，不会下载 APK。")
         default: break
         }
@@ -212,6 +234,7 @@ final class MainController: UIViewController, WKNavigationDelegate, WKUIDelegate
         lastAuto = Date()
         usingVPN = vpn; hidden = automatically; waitingForVerification = false
         root = nil; plan = SyncPlan(); parts = [:]; scans = 0; dashboardChecks = 0; attemptedLogin = false; busy = false
+        casTransitionSince = nil; casFallbackTried = false
         generation += 1
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
@@ -254,6 +277,8 @@ final class MainController: UIViewController, WKNavigationDelegate, WKUIDelegate
     }
     private func closePortal() {
         timer?.cancel(); timer = nil; generation += 1; busy = false
+        navigationWatchdog?.cancel(); navigationWatchdog = nil; activeNavigation = nil
+        casTransitionSince = nil; casFallbackTried = false
         portal?.stopLoading(); portal?.navigationDelegate = nil; portal?.uiDelegate = nil
         panel?.removeFromSuperview(); portal = nil; panel = nil; statusLabel = nil; progress = nil
         root = nil; parts = [:]; plan = SyncPlan(); hidden = false
@@ -282,6 +307,19 @@ final class MainController: UIViewController, WKNavigationDelegate, WKUIDelegate
         guard let web = portal, let url = web.url, SchoolPages.trusted(url), !busy, !web.isLoading,
               UIApplication.shared.applicationState == .active, !(hidden && waitingForVerification) else { return }
         let token = generation
+        if SchoolPages.casTransition(url) {
+            let now = Date()
+            if casTransitionSince == nil { casTransitionSince = now }
+            let elapsed = now.timeIntervalSince(casTransitionSince ?? now)
+            if elapsed >= 15 { fail("统一身份认证连接超时，请切换入口或稍后重试。原记录已保留。"); return }
+            if !casFallbackTried && elapsed >= 2, let target = SchoolPages.casTransitionTarget(url) {
+                casFallbackTried = true
+                web.load(URLRequest(url: target))
+                return
+            }
+            schedule(0.5); return
+        }
+        casTransitionSince = nil
         if let academic = SchoolPages.root(url) {
             if root != academic {
                 root = academic; parts = [:]; plan = SyncPlan(); scans = 0
@@ -393,10 +431,22 @@ final class MainController: UIViewController, WKNavigationDelegate, WKUIDelegate
         if webView === portal {
             if busy && plan.canSubmit { let target = plan.target; _ = plan.observed(Set(parts.keys), query: target) }
             timer?.cancel()
+            navigationWatchdog?.cancel()
+            activeNavigation = navigation
+            let token = generation
+            let work = DispatchWorkItem { [weak self, weak webView] in
+                guard let self, let webView, self.portal === webView, self.generation == token,
+                      self.activeNavigation === navigation else { return }
+                self.fail("学校页面连接超时，原记录已保留。请切换入口或稍后重试。")
+            }
+            navigationWatchdog = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 35, execute: work)
         }
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         if webView === portal {
+            guard activeNavigation === navigation else { return }
+            navigationWatchdog?.cancel(); navigationWatchdog = nil; activeNavigation = nil
             busy = false
             if hidden && waitingForVerification && SchoolPages.root(webView.url) != nil { verification(false) }
             schedule(0.35)
@@ -410,7 +460,12 @@ final class MainController: UIViewController, WKNavigationDelegate, WKUIDelegate
         }
     }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        if webView === portal && (error as NSError).code != NSURLErrorCancelled { fail("学校连接失败，原记录未改动。") }
+        if webView === portal && activeNavigation === navigation {
+            navigationWatchdog?.cancel(); navigationWatchdog = nil; activeNavigation = nil
+            busy = false
+            if (error as NSError).code != NSURLErrorCancelled { fail("学校连接失败，原记录未改动。") }
+            else { schedule(0.35) }
+        }
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         self.webView(webView, didFail: navigation, withError: error)

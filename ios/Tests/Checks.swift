@@ -14,6 +14,15 @@ struct Checks {
         assert(!SchoolPages.entry(url("https://sec.gdufe.edu.cn/webvpn/a/b/jsxsd/?q=1")))
         assert(!SchoolPages.passwordPage(url("https://sec.gdufe.edu.cn/authserver/login?service=https%3A%2F%2Fevil.example")))
         assert(SchoolPages.route(root,"grades")?.absoluteString == root+"kscj/cjcx_query")
+        let login = "https://sec.gdufe.edu.cn:443/webvpn/LjIwMy4yMTUuMTY1LjE2MQ==/LjE5Ni4yMTYuMTY1LjE1My4xNjMuMTUxLjIxMy4xNjYuMTk4LjE2NC45NC4xNjAuMTUxLjIxOS4xNTUuMTUxLjE0Ny4xNTAuMTQ4LjIxNy4xMDAuMTU2LjE2MQ==/authserver/login?service=https%3A%2F%2Fsec.gdufe.edu.cn%2Frump_frontend%2FloginFromCas%2F"
+        let transition = "https://sec.gdufe.edu.cn/frontend_static/frontend/login/cas_login.html?url="
+        let encoded = "https%3A%2F%2Fsec.gdufe.edu.cn%3A443%2Fwebvpn%2FLjIwMy4yMTUuMTY1LjE2MQ%3D%3D%2FLjE5Ni4yMTYuMTY1LjE1My4xNjMuMTUxLjIxMy4xNjYuMTk4LjE2NC45NC4xNjAuMTUxLjIxOS4xNTUuMTUxLjE0Ny4xNTAuMTQ4LjIxNy4xMDAuMTU2LjE2MQ%3D%3D%2Fauthserver%2Flogin%3Fservice%3Dhttps%253A%252F%252Fsec.gdufe.edu.cn%252Frump_frontend%252FloginFromCas%252F"
+        assert(SchoolPages.passwordPage(url(login)))
+        assert(SchoolPages.casTransitionTarget(url(transition+encoded))?.absoluteString == login)
+        assert(SchoolPages.casTransitionTarget(url(transition+encoded+"&url="+encoded)) == nil)
+        assert(SchoolPages.casTransitionTarget(url(transition+encoded+"#test")) == nil)
+        assert(SchoolPages.casTransitionTarget(url(transition+"https%3A%2F%2Fevil.invalid")) == nil)
+        assert(!SchoolPages.passwordPage(url(login+"&x=1")))
         var plan = SyncPlan()
         var collected = Set<String>()
         for s in SyncPlan.all {

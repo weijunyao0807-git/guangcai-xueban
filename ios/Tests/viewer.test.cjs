@@ -20,7 +20,7 @@ function app({data=null, error=''}={}) {
   setInterval(){},setTimeout(){},clearTimeout(){},matchMedia:()=>({matches:true}),location:{href:''}};
  vm.runInNewContext(script,ctx);
  const click=a=>events.click({target:{closest(){return {dataset:{a}};}}});
- return {el,ctx,calls,commands,click,html:()=>el('#screen').innerHTML,sheet:()=>el('#sheet').innerHTML,state:()=>JSON.parse(data||'null')};
+ return {el,ctx,calls,commands,click,events,html:()=>el('#screen').innerHTML,sheet:()=>el('#sheet').innerHTML,state:()=>JSON.parse(data||'null')};
 }
 test('iOS first launch has a genuine native bridge and opt-in login; no browser storage',()=>{
  const p=app();
@@ -54,4 +54,14 @@ test('iOS update is native informational action, never APK download',()=>{
  const p=app({data:JSON.stringify({grades:[],plans:[{name:'总学分',need:10,done:2}],courses:[],autoSync:false})});
  p.click('settings');p.click('checkupdate');
  assert.equal(p.commands.at(-1),'check-update');assert.equal(p.ctx.location.href,'');assert.doesNotMatch(p.sheet(),/下载安装包/);
+});
+
+test('iOS 新二课导入：外部浏览器命令及独立成绩单复制值，确认后通过原生存储',()=>{
+ const p=app();
+ p.click('secondView');p.click('secondImport');p.click('secondBrowser:progress');p.click('secondBrowser:transcript');
+ assert.deepEqual(p.commands,['second-progress','second-transcript']);
+ p.events.submit({preventDefault(){},target:{id:'secondImportForm',fields:{progressText:'',transcriptText:'获得总学分 : 7 查看详情 >'},querySelector:p.el}});
+ assert.equal(p.state(),null);assert.match(p.sheet(),/核对二课导入/);
+ p.click('secondConfirm');assert.equal(p.state().secondClass.transcript.total,7);
+ assert.deepEqual(p.state().plans,[]);assert.ok(p.calls.includes('save'));
 });

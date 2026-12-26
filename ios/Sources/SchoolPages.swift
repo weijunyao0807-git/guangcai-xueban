@@ -46,10 +46,22 @@ enum SchoolPages {
               c.host?.lowercased() == "sec.gdufe.edu.cn", c.query == nil, c.fragment == nil else { return false }
         return matches(c.percentEncodedPath, "^/webvpn/[a-zA-Z0-9_=+\\-]+/[a-zA-Z0-9_=+\\-]+/jsxsd(?:/|/framework/(?:main|xsMain)\\.jsp)?$")
     }
+    static func casTransition(_ url: URL) -> Bool {
+        guard trusted(url), let c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+        return c.host?.lowercased() == "sec.gdufe.edu.cn" && c.percentEncodedPath == "/frontend_static/frontend/login/cas_login.html"
+    }
+    static func casTransitionTarget(_ url: URL) -> URL? {
+        guard casTransition(url), let c = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              c.fragment == nil, let raw = c.percentEncodedQuery, raw.hasPrefix("url="), !raw.contains("&"),
+              let decoded = String(raw.dropFirst(4)).removingPercentEncoding, let destination = URL(string: decoded),
+              passwordPage(destination) else { return nil }
+        return destination
+    }
     static func passwordPage(_ url: URL) -> Bool {
         guard trusted(url), let c = URLComponents(url: url, resolvingAgainstBaseURL: false),
               c.host == "sec.gdufe.edu.cn", c.fragment == nil,
               c.percentEncodedQuery?.hasPrefix("service=") == true,
+              c.percentEncodedQuery?.contains("&") == false, c.queryItems?.count == 1,
               c.percentEncodedPath.hasSuffix("/authserver/login"),
               let service = c.queryItems?.first, service.name == "service",
               let value = service.value else { return false }
