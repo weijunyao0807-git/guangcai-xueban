@@ -1,5 +1,8 @@
 # 💻 Windows 桌面版：怎么安装，怎么同步
 
+**简体中文 | [English](Windows.en.md)**
+
+
 适用于 Windows 10/11 64 位。推荐使用独立 EXE 安装包，也提供无需安装的 ZIP 便携版。
 
 ## 1. 下载安装

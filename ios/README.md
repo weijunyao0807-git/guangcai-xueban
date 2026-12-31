@@ -1,5 +1,8 @@
 # 广财学伴 iOS 2.0.1 预览
 
+**简体中文 | [English](README.en.md)**
+
+
 普通用户请先看 [从下载到首次同步的完整教程](../docs/iOS.md)。
 
 面向 iPhone / iPad，最低 iOS 16.0。独立的 Swift/UIKit + WKWebView 客户端，复用 Android 2.0.1 的课表、学业进度、成绩和校区逻辑；Android 工程不改动。

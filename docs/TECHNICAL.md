@@ -1,5 +1,8 @@
 # 技术说明与开发测试
 
+**简体中文 | [English](TECHNICAL.en.md)**
+
+
 以下保留原项目的 Android 实现、同步校验、隐私及测试说明。Windows 和 iOS 的平台差异请见 [Windows 开发说明](../windows/README.md) 和 [iOS 开发说明](../ios/README.md)。
 
 ## 测试

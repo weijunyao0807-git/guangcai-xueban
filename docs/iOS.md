@@ -1,5 +1,8 @@
 # 🍎 苹果版：怎么安装、怎么同步
 
+**简体中文 | [English](iOS.en.md)**
+
+
 适用 iPhone / iPad，系统要 iOS/iPadOS 16 或以上。
 
 > **先说清楚：** 苹果端下载的是已经编译好的真机 IPA，但还没有签名。你在 Safari 或微信点开它，只能下载文件，不能直接安装成应用。要免费装原生版本，需要用 AltStore Classic 和自己的免费 Apple ID 自签。

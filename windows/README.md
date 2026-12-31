@@ -1,5 +1,8 @@
 # 广财学伴 Windows 2.0.2（原生桌面预览）
 
+**简体中文 | [English](README.en.md)**
+
+
 普通用户请先看 [从下载到首次同步的完整教程](../docs/Windows.md)。
 
 ## 使用
